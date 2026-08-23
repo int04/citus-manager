@@ -6,7 +6,8 @@
    var features = Model.FeatureStates.ToDictionary(x => x.Feature, StringComparer.Ordinal);
    var logicalState = features.GetValueOrDefault("LogicalPortable");
    var physicalState = features.GetValueOrDefault("PhysicalPitr");
-   var snapshotState = features.GetValueOrDefault("CoordinatedSnapshot"); }
+   var snapshotState = features.GetValueOrDefault("CoordinatedSnapshot");
+   var agentsState = features.GetValueOrDefault("Agents"); }
 <dialog id="backup-policy-dialog" class="backup-dialog backup-dialog-wide" aria-labelledby="backup-policy-title">
     <div class="backup-dialog-head"><div><p class="eyebrow">@T["Policy.Legend"]</p><h2 id="backup-policy-title">@T["Action.EditPolicy"]</h2></div><button type="button" class="btn btn-ghost" data-dialog-close aria-label="@T["Common.Close"]"><i class="fa fa-times" aria-hidden="true"></i></button></div>
     <div class="hidden notice" role="alert" tabindex="-1" data-dialog-feedback></div>
@@ -21,10 +22,10 @@
             <div class="backup-form-grid">
                 <div class="field">
                     <label for="backupEngine">@T["Physical.Engine"]</label>
-                    <select id="backupEngine" name="engine" data-persisted-engine="@policy.Engine">
-                        <option value="LogicalPortable" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.LogicalPortable)" disabled="@(logicalState?.DeploymentEnabled != true)" data-effective="@(logicalState?.Effective == true ? "true" : "false")" data-reason="@logicalState?.ReasonCode">@T["Physical.Engine.LogicalPortable"] · @CitusManager.Services.RecoveryMaturityCatalog.LogicalPortable</option>
-                        <option value="PhysicalPitr" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.PhysicalPitr)" disabled="@(physicalState?.DeploymentEnabled != true)" data-effective="@(physicalState?.Effective == true ? "true" : "false")" data-reason="@physicalState?.ReasonCode">@T["Physical.Engine.PhysicalPitrActive"] · @CitusManager.Services.RecoveryMaturityCatalog.PhysicalPitr</option>
-                        <option value="CoordinatedSnapshot" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.CoordinatedSnapshot)" disabled="@(snapshotState?.DeploymentEnabled != true)" data-effective="@(snapshotState?.Effective == true ? "true" : "false")" data-reason="@snapshotState?.ReasonCode">@T["Physical.Engine.CoordinatedSnapshot"] · @CitusManager.Services.RecoveryMaturityCatalog.CoordinatedSnapshot</option>
+                    <select id="backupEngine" name="engine" data-persisted-engine="@policy.Engine" data-agents-effective="@(agentsState?.Effective == true ? "true" : "false")">
+                        <option value="LogicalPortable" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.LogicalPortable)" disabled="@(logicalState?.DeploymentEnabled != true)" data-effective="@(logicalState?.Effective == true ? "true" : "false")" data-engine-effective="@(logicalState?.Effective == true ? "true" : "false")" data-reason="@logicalState?.ReasonCode">@T["Physical.Engine.LogicalPortable"] · @CitusManager.Services.RecoveryMaturityCatalog.LogicalPortable</option>
+                        <option value="PhysicalPitr" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.PhysicalPitr)" disabled="@(physicalState?.DeploymentEnabled != true)" data-effective="@(physicalState?.Effective == true && agentsState?.Effective == true ? "true" : "false")" data-engine-effective="@(physicalState?.Effective == true ? "true" : "false")" data-requires-agents="true" data-reason="@(agentsState?.Effective == true ? physicalState?.ReasonCode : agentsState?.ReasonCode)">@T["Physical.Engine.PhysicalPitrActive"] · @CitusManager.Services.RecoveryMaturityCatalog.PhysicalPitr</option>
+                        <option value="CoordinatedSnapshot" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.CoordinatedSnapshot)" disabled="@(snapshotState?.DeploymentEnabled != true)" data-effective="@(snapshotState?.Effective == true && agentsState?.Effective == true ? "true" : "false")" data-engine-effective="@(snapshotState?.Effective == true ? "true" : "false")" data-requires-agents="true" data-reason="@(agentsState?.Effective == true ? snapshotState?.ReasonCode : agentsState?.ReasonCode)">@T["Physical.Engine.CoordinatedSnapshot"] · @CitusManager.Services.RecoveryMaturityCatalog.CoordinatedSnapshot</option>
                     </select>
                     <small data-engine-state aria-live="polite">@T["Physical.EngineHelpActive"]</small>
                     @if (User.IsInRole("Admin"))

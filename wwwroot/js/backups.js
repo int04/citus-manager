@@ -197,18 +197,27 @@
   syncArtifactMode();
   syncBackupEngine();
 
+  const preflightAndActivate = async (feature, clusterId = null) => {
+    const base = `/api/admin/recovery-features/${encodeURIComponent(feature)}`;
+    const scope = clusterId ? `?clusterId=${encodeURIComponent(clusterId)}` : "";
+    const proof = await request(`${base}/preflight${scope}`, "POST");
+    await request(`${base}/activate${scope}`, "POST", {
+      proofHash: proof.proofHash,
+      proofVersion: proof.proofVersion
+    });
+  };
+
   activateEngine?.addEventListener("click", async () => {
     const feature = backupEngine?.value;
     const clusterId = activateEngine.dataset.clusterId;
     if (!feature || !clusterId) return;
     setBusy(activateEngine, true, message("engineActivating"));
     try {
-      const base = `/api/admin/recovery-features/${encodeURIComponent(feature)}`;
-      const proof = await request(`${base}/preflight?clusterId=${encodeURIComponent(clusterId)}`, "POST");
-      await request(`${base}/activate?clusterId=${encodeURIComponent(clusterId)}`, "POST", {
-        proofHash: proof.proofHash,
-        proofVersion: proof.proofVersion
-      });
+      const selected = backupEngine.selectedOptions[0];
+      if (selected?.dataset.requiresAgents === "true" && backupEngine.dataset.agentsEffective !== "true")
+        await preflightAndActivate("Agents");
+      if (selected?.dataset.engineEffective !== "true")
+        await preflightAndActivate(feature, clusterId);
       window.location.reload();
     } catch (error) {
       showFeedback(error.message, true);

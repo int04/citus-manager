@@ -1,5 +1,7 @@
+using CitusManager.Data;
 using CitusManager.Domain;
 using CitusManager.Services;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace CitusManager.Tests;
@@ -82,6 +84,34 @@ public sealed class BackupEngineDispatcherTests
             BackupExecutionTransitions.ForCancellation(true, 4, 3).Status);
     }
 
+    [Fact]
+    public async Task Agent_gate_rejection_terminalizes_queued_run_instead_of_worker_retry_loop()
+    {
+        await using var db = new ControlDbContext(new DbContextOptionsBuilder<ControlDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
+        var run = new BackupRun
+        {
+            ClusterId = Guid.NewGuid(), Trigger = BackupTrigger.Manual,
+            PolicySnapshotJson = "{}", Engine = BackupEngine.PhysicalPitr,
+            Status = BackupRunStatus.Queued
+        };
+        db.BackupRuns.Add(run);
+        await db.SaveChangesAsync();
+        var executor = new BackupRunExecutor(db,
+            new BackupEngineDispatcher([new AgentRejectingEngine()]),
+            new PermissiveRecoveryFeatureGate());
+
+        await executor.ExecuteAsync(run.Id, default);
+
+        db.ChangeTracker.Clear();
+        var saved = await db.BackupRuns.SingleAsync(x => x.Id == run.Id);
+        Assert.Equal(BackupRunStatus.Failed, saved.Status);
+        Assert.Equal("FeatureGateRejected", saved.CurrentPhase);
+        Assert.Contains("FEATURE_NOT_PREFLIGHTED", saved.SafeError);
+        Assert.NotNull(saved.CompletedAt);
+        Assert.Equal(BackupRestorability.Incomplete, saved.Restorability);
+    }
+
     private sealed class RecordingEngine(BackupEngine kind) : IBackupEngine
     {
         public BackupEngine Kind { get; } = kind;
@@ -94,5 +124,13 @@ public sealed class BackupEngineDispatcherTests
             LastContext = context;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class AgentRejectingEngine : IBackupEngine
+    {
+        public BackupEngine Kind => BackupEngine.PhysicalPitr;
+        public Task ExecuteAsync(BackupExecutionContext context, CancellationToken cancellationToken) =>
+            throw new RecoveryFeatureRejectedException("FEATURE_NOT_PREFLIGHTED", RecoveryFeatures.Agents,
+                "Agents must be activated before physical backup work can start.");
     }
 }

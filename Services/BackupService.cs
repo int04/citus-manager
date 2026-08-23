@@ -182,6 +182,8 @@ public sealed class BackupService(
             .SingleOrDefaultAsync(x => x.ClusterId == clusterId, cancellationToken)
             ?? throw new InvalidOperationException("Backup policy is not configured.");
         await featureGate.EnsureNewWorkAllowedAsync(policy.Engine, clusterId, cancellationToken);
+        if (policy.Engine is Domain.BackupEngine.PhysicalPitr or Domain.BackupEngine.CoordinatedSnapshot)
+            await featureGate.EnsureAgentsNewWorkAllowedAsync(cancellationToken);
         if (expectedPolicyVersion.HasValue && policy.Version != expectedPolicyVersion.Value)
             throw new DbUpdateConcurrencyException("Backup policy changed. Reload before queueing a run.");
         if (requestedPhysicalType.HasValue && policy.Engine != Domain.BackupEngine.PhysicalPitr)

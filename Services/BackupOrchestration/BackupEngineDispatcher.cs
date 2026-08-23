@@ -51,8 +51,26 @@ public sealed class BackupRunExecutor(ControlDbContext db, BackupEngineDispatche
             .Select(x => new { x.Id, x.ClusterId, x.Engine })
             .SingleAsync(cancellationToken);
 
-        // Queued work is not grandfathered: deactivation blocks the first mutation.
-        await featureGate.EnsureNewWorkAllowedAsync(snapshot.Engine, snapshot.ClusterId, cancellationToken);
-        await dispatcher.DispatchAsync(new(snapshot.Id, snapshot.Engine), cancellationToken);
+        try
+        {
+            // Queued work is not grandfathered: deactivation blocks the first mutation.
+            await featureGate.EnsureNewWorkAllowedAsync(snapshot.Engine, snapshot.ClusterId, cancellationToken);
+            await dispatcher.DispatchAsync(new(snapshot.Id, snapshot.Engine), cancellationToken);
+        }
+        catch (RecoveryFeatureRejectedException exception)
+        {
+            var run = await db.BackupRuns.SingleAsync(x => x.Id == runId, CancellationToken.None);
+            if (run.Status is not (BackupRunStatus.Queued or BackupRunStatus.RetryScheduled)) throw;
+            var now = DateTimeOffset.UtcNow;
+            run.Status = BackupRunStatus.Failed;
+            run.CurrentPhase = "FeatureGateRejected";
+            run.SafeError = $"Recovery feature '{exception.Feature}' rejected ({exception.Code}).";
+            run.HeartbeatAt = now;
+            run.CompletedAt = now;
+            run.Restorability = BackupRestorability.Incomplete;
+            run.RecoverySetComplete = false;
+            run.Version++;
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
     }
 }

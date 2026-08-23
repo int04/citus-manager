@@ -10,7 +10,9 @@
     var canOperate = User.IsInRole("Operator") || User.IsInRole("Admin");
     var isAdmin = User.IsInRole("Admin");
     var effectiveEngine = Model.FeatureStates.ToDictionary(x => x.Feature, x => x.Effective, StringComparer.Ordinal);
-    var currentEngineEnabled = effectiveEngine.GetValueOrDefault(policy.Engine.ToString());
+    var agentsEnabled = effectiveEngine.GetValueOrDefault("Agents");
+    var currentEngineEnabled = effectiveEngine.GetValueOrDefault(policy.Engine.ToString()) &&
+        (policy.Engine == CitusManager.Contracts.BackupEngine.LogicalPortable || agentsEnabled);
     var successfulRuns = backupPage.BackupRuns.Count(x => (x.Status is "Succeeded" or "PartialSucceeded") && x.Destinations.Any(y => y.Status == "Succeeded"));
     var activeRuns = backupPage.BackupRuns.Count(x => x.Status is "Queued" or "Running" or "RetryScheduled" or "Cancelling");
     string FormatUtcOffset(TimeSpan offset)
