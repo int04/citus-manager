@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using CitusManager.Data;
 using CitusManager.Services.BackupArtifacts;
+using CitusManager.Services.Snapshots;
 using Microsoft.EntityFrameworkCore;
 
 namespace CitusManager.Endpoints;
@@ -22,7 +23,160 @@ public static class BackupEndpoints
                 await antiforgery.ValidateRequestAsync(context);
                 var run = await service.CreateAsync(clusterId, request, EndpointUser.Id(user), cancellationToken);
                 return TypedResults.Accepted($"/api/backup-runs/{run.Id}/progress", run);
-            }).RequireAuthorization("Operator").WithName("CreateBackupRun").WithSummary("Queue an immediate logical coordinator backup");
+            }).RequireAuthorization("Operator").WithName("CreateBackupRun").WithSummary("Queue an immediate backup using the configured engine");
+
+        clusterRuns.MapPost("/physical-base-backup-runs", async Task<Accepted<BackupRunResponse>> (
+                Guid clusterId, CreateBackupRunRequest request, ClaimsPrincipal user, IBackupService service,
+                IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken) =>
+            {
+                await antiforgery.ValidateRequestAsync(context);
+                var run = await service.CreatePhysicalAsync(clusterId, request, EndpointUser.Id(user), cancellationToken);
+                return TypedResults.Accepted($"/api/backup-runs/{run.Id}/progress", run);
+            }).RequireAuthorization("Operator").RequireRateLimiting("backup-administration")
+            .WithName("CreatePhysicalBaseBackupRefresh")
+            .WithSummary("Queue a full, differential, or incremental physical base-backup refresh for every mandatory Citus group");
+
+        clusterRuns.MapPost("/cluster-restore-points", async Task<Ok<ClusterRestorePointCaptureResponse>> (
+                Guid clusterId, CreateClusterRestorePointRequest request, ClaimsPrincipal user,
+                [Microsoft.AspNetCore.Mvc.FromServices] ICitusRecoveryPointService service,
+                IAntiforgery antiforgery,
+                HttpContext context, CancellationToken cancellationToken) =>
+            {
+                await antiforgery.ValidateRequestAsync(context);
+                var capture = await service.CreateAsync(clusterId, request.RequestId,
+                    request.TypedConfirmation, EndpointUser.Id(user), cancellationToken);
+                return TypedResults.Ok(new ClusterRestorePointCaptureResponse(
+                    capture.OperationId, capture.RequestId, capture.Status.ToString(), capture.Name,
+                    capture.CoordinatorLsn, capture.DurationMilliseconds, capture.SafeError));
+            }).RequireAuthorization("Admin").RequireRateLimiting("backup-administration")
+            .WithName("CreateClusterRestorePoint")
+            .WithSummary("Explicitly create one high-impact Citus restore point and retain capture evidence only");
+
+        clusterRuns.MapGet("/physical-backup-inventory", async Task<Ok<PhysicalBackupInventoryResponse>> (
+                Guid clusterId, int? page, int? pageSize, IBackupService service, CancellationToken cancellationToken) =>
+            TypedResults.Ok(await service.GetPhysicalInventoryAsync(clusterId, page ?? 1, pageSize ?? 50, cancellationToken)))
+            .WithName("GetPhysicalBackupInventory")
+            .WithSummary("List bounded, sanitized physical base-backup inventory and latest stanza health");
+
+        clusterRuns.MapGet("/recovery-points", async Task<Ok<PhysicalRecoveryPointListResponseV1>> (
+                Guid clusterId, int? page, int? pageSize,
+                [Microsoft.AspNetCore.Mvc.FromServices] IPhysicalRecoveryPointManifestService service,
+                CancellationToken cancellationToken) =>
+            TypedResults.Ok(await service.ListAsync(clusterId, page ?? 1, pageSize ?? 50, cancellationToken)))
+            .WithName("ListPhysicalRecoveryPoints")
+            .WithSummary("List only committed cluster recovery points with exact group coverage, age, and RPO");
+
+        clusterRuns.MapGet("/snapshot-block/status", async Task<Ok<ClusterChangesBlockStatus>> (
+                Guid clusterId, [Microsoft.AspNetCore.Mvc.FromServices] ICitusClusterChangesBlockService service,
+                CancellationToken cancellationToken) => TypedResults.Ok(await service.StatusAsync(clusterId, cancellationToken)))
+            .RequireAuthorization("Admin").WithName("GetSnapshotBlockStatus")
+            .WithSummary("Read exact Citus cluster-change block status without changing it");
+
+        clusterRuns.MapPost("/snapshot-block/emergency/prepare", async Task<Ok<SnapshotBlockEmergencyPrepared>> (
+                Guid clusterId, PrepareSnapshotBlockEmergencyRequest request, ClaimsPrincipal user,
+                [Microsoft.AspNetCore.Mvc.FromServices] ICitusClusterChangesBlockService service,
+                IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken) =>
+            {
+                await antiforgery.ValidateRequestAsync(context);
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.PrepareEmergencyAsync(clusterId, request.RunId,
+                    EndpointUser.Id(user), cancellationToken));
+            }).RequireAuthorization("Admin").RequireRateLimiting("backup-administration")
+            .WithName("PrepareEmergencySnapshotUnblock")
+            .WithSummary("Create a short-lived status-bound emergency unblock confirmation");
+
+        clusterRuns.MapPost("/snapshot-block/emergency/confirm", async Task<Ok<ClusterChangesBlockStatus>> (
+                Guid clusterId, ConfirmSnapshotBlockEmergencyRequest request, ClaimsPrincipal user,
+                [Microsoft.AspNetCore.Mvc.FromServices] ICitusClusterChangesBlockService service,
+                IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken) =>
+            {
+                await antiforgery.ValidateRequestAsync(context);
+                return TypedResults.Ok(await service.ConfirmEmergencyAsync(clusterId, request.ChallengeId,
+                    request.TypedConfirmation, request.AcknowledgeUnownedBlock, EndpointUser.Id(user), cancellationToken));
+            }).RequireAuthorization("Admin").RequireRateLimiting("backup-administration")
+            .WithName("ConfirmEmergencySnapshotUnblock")
+            .WithSummary("Consume the bound confirmation and prove the cluster block inactive");
+
+        clusterRuns.MapPost("/physical-restore-plans", async Task<Ok<PhysicalRestorePlanResponseV1>> (
+                Guid clusterId, CreatePhysicalRestorePlanRequestV1 request, ClaimsPrincipal user,
+                [Microsoft.AspNetCore.Mvc.FromServices] IPhysicalRestorePlanService service,
+                IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken) =>
+            {
+                await antiforgery.ValidateRequestAsync(context);
+                if (request.TargetClusterId != clusterId)
+                    throw new ArgumentException("Route target cluster does not match the immutable restore plan request.");
+                return TypedResults.Ok(await service.CreateAsync(request, EndpointUser.Id(user), cancellationToken));
+            }).RequireAuthorization("Admin").RequireRateLimiting("backup-administration")
+            .WithName("CreatePhysicalRestorePlan")
+            .WithSummary("Validate and freeze a physical PITR mapping without executing destructive restore work");
+
+        clusterRuns.MapPost("/physical-restore-runs/{runId:guid}/confirm", async Task<Accepted> (
+                Guid clusterId, Guid runId, StartPhysicalRestoreRequestV1 request, ClaimsPrincipal user,
+                [Microsoft.AspNetCore.Mvc.FromServices] IPhysicalRestoreOrchestrator service,
+                IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken) =>
+            {
+                await antiforgery.ValidateRequestAsync(context);
+                await service.QueueConfirmedAsync(runId, clusterId, request.ConfirmationPhrase, EndpointUser.Id(user), cancellationToken);
+                return TypedResults.Accepted($"/api/clusters/{clusterId}/physical-restore-runs/{runId}");
+            }).RequireAuthorization("Admin").RequireRateLimiting("backup-administration")
+            .WithName("ConfirmPhysicalRestoreRun")
+            .WithSummary("Consume the one-time plan confirmation and queue physical restore execution");
+
+        clusterRuns.MapGet("/physical-restore-runs/{runId:guid}", async Task<Results<Ok<PhysicalRestoreProgressV1>, NotFound>> (
+                Guid clusterId, Guid runId, [Microsoft.AspNetCore.Mvc.FromServices] IPhysicalRestoreOrchestrator service,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await service.GetAsync(runId, clusterId, cancellationToken);
+                return result is null ? TypedResults.NotFound() : TypedResults.Ok(result);
+            }).WithName("GetPhysicalRestoreRun")
+            .WithSummary("Read sanitized multi-node physical restore progress");
+
+        clusterRuns.MapPost("/physical-restore-runs/{runId:guid}/traffic-release/prepare", async Task<Ok<TrafficReleaseChallengeV1>> (
+                Guid clusterId, Guid runId, PrepareTrafficReleaseRequestV1 request, ClaimsPrincipal user,
+                [Microsoft.AspNetCore.Mvc.FromServices] ITrafficReleaseService service,
+                IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken) =>
+            {
+                await antiforgery.ValidateRequestAsync(context);
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.PrepareAsync(runId, clusterId, request,
+                    EndpointUser.Id(user), cancellationToken));
+            }).RequireAuthorization("Admin").RequireRateLimiting("backup-administration")
+            .WithName("PreparePhysicalRestoreTrafficRelease")
+            .WithSummary("Create a short-lived one-time traffic release challenge; plaintext is returned once only");
+
+        clusterRuns.MapPost("/physical-restore-runs/{runId:guid}/traffic-release/confirm", async Task<Ok<TrafficReleaseStatusV1>> (
+                Guid clusterId, Guid runId, ConfirmTrafficReleaseRequestV1 request, ClaimsPrincipal user,
+                [Microsoft.AspNetCore.Mvc.FromServices] ITrafficReleaseService service,
+                IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken) =>
+            {
+                await antiforgery.ValidateRequestAsync(context);
+                context.Response.Headers.CacheControl = "no-store";
+                return TypedResults.Ok(await service.ConfirmAsync(runId, clusterId, request,
+                    EndpointUser.Id(user), cancellationToken));
+            }).RequireAuthorization("Admin").RequireRateLimiting("backup-administration")
+            .WithName("ConfirmPhysicalRestoreTrafficRelease")
+            .WithSummary("Atomically consume a bound challenge and explicitly apply and verify traffic release");
+
+        clusterRuns.MapPost("/physical-restore-runs/{runId:guid}/traffic-release/verify", async Task<Ok<TrafficReleaseStatusV1>> (
+                Guid clusterId, Guid runId, VerifyTrafficReleaseRequestV1 request, ClaimsPrincipal user,
+                [Microsoft.AspNetCore.Mvc.FromServices] ITrafficReleaseService service,
+                IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken) =>
+            {
+                await antiforgery.ValidateRequestAsync(context);
+                return TypedResults.Ok(await service.VerifyExistingAsync(runId, clusterId, request,
+                    EndpointUser.Id(user), cancellationToken));
+            }).RequireAuthorization("Admin").RequireRateLimiting("backup-administration")
+            .WithName("VerifyPhysicalRestoreTrafficRelease")
+            .WithSummary("Explicitly read back the same immutable release id after an uncertain adapter outcome");
+
+        clusterRuns.MapGet("/physical-restore-runs/{runId:guid}/traffic-release", async Task<Results<Ok<TrafficReleaseStatusV1>, NotFound>> (
+                Guid clusterId, Guid runId, [Microsoft.AspNetCore.Mvc.FromServices] ITrafficReleaseService service,
+                CancellationToken cancellationToken) =>
+            {
+                var status = await service.GetAsync(runId, clusterId, cancellationToken);
+                return status is null ? TypedResults.NotFound() : TypedResults.Ok(status);
+            }).RequireAuthorization("Admin").WithName("GetPhysicalRestoreTrafficRelease")
+            .WithSummary("Read sanitized target-scoped traffic release status and endpoint set");
 
         clusterRuns.MapPut("/backup-policy", async Task<Ok<BackupPolicyResponse>> (
                 Guid clusterId, SaveBackupPolicyRequest request, ClaimsPrincipal user, IBackupService service,
@@ -30,7 +184,8 @@ public static class BackupEndpoints
             {
                 await antiforgery.ValidateRequestAsync(context);
                 return TypedResults.Ok(await service.SavePolicyAsync(clusterId, request, EndpointUser.Id(user), cancellationToken));
-            }).RequireAuthorization("Operator").WithName("SaveBackupPolicy").WithSummary("Save the coordinator backup schedule and profile selection");
+            }).RequireAuthorization("Operator").RequireRateLimiting("backup-administration")
+            .WithName("SaveBackupPolicy").WithSummary("Save the coordinator backup schedule and profile selection");
 
         var runs = endpoints.MapGroup("/api/backup-runs/{id:guid}").RequireAuthorization().WithTags("Backups");
         runs.MapGet("/progress", async Task<Results<Ok<BackupProgressResponse>, NotFound>> (
@@ -42,7 +197,7 @@ public static class BackupEndpoints
         runs.MapGet("/manifest", async (Guid id, ControlDbContext db, CancellationToken ct) =>
         {
             var row = await db.BackupRuns.AsNoTracking().Where(x => x.Id == id)
-                .Select(x => new { x.ManifestJson, x.CitusMetadataJson, x.ApplicationConsistent }).SingleOrDefaultAsync(ct);
+                .Select(x => new { x.ManifestJson, x.CitusMetadataJson, x.ConsistencyClass, x.Restorability }).SingleOrDefaultAsync(ct);
             if (row is null || string.IsNullOrWhiteSpace(row.ManifestJson)) return Results.NotFound();
             var manifest = JsonSerializer.Deserialize<BackupArtifactManifest>(row.ManifestJson, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             if (manifest is null) return Results.NotFound();
@@ -51,7 +206,9 @@ public static class BackupEndpoints
                 topology = JsonSerializer.Deserialize<CitusBackupTopology>(row.CitusMetadataJson, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             return Results.Ok(new
             {
-                manifest.FormatVersion, manifest.CreatedAt, manifest.Encrypted, row.ApplicationConsistent,
+                manifest.FormatVersion, manifest.CreatedAt, manifest.Encrypted,
+                ConsistencyClass = row.ConsistencyClass.ToString(), Restorability = row.Restorability.ToString(),
+                ApplicationConsistent = row.ConsistencyClass == CitusManager.Domain.BackupConsistencyClass.QuiescedLogical,
                 manifest.FrameSizeBytes, manifest.ObjectSizeBytes, manifest.ArchivePlaintextLength,
                 manifest.ArchiveSha256,
                 Objects = manifest.Objects.Select(x => new { x.Index, x.Key, x.PlaintextLength, x.StoredLength, x.Sha256, FrameCount = x.Frames.Count }),
@@ -60,6 +217,31 @@ public static class BackupEndpoints
                     topology.DistributedSchemas, topology.Fingerprint, topology.CapturedAt }
             });
         }).WithName("GetSanitizedBackupManifest").WithSummary("Get checksums and sanitized Citus metadata without secrets or encryption keys");
+
+        runs.MapGet("/snapshot-status", async Task<Results<Ok<CoordinatedSnapshotStatusV1>, NotFound>> (
+                Guid id, [Microsoft.AspNetCore.Mvc.FromServices] ICoordinatedSnapshotOrchestrator service,
+                ControlDbContext db, CancellationToken cancellationToken) =>
+            {
+                if (!await db.BackupRuns.AsNoTracking().AnyAsync(x => x.Id == id &&
+                        x.Engine == CitusManager.Domain.BackupEngine.CoordinatedSnapshot, cancellationToken))
+                    return TypedResults.NotFound();
+                return TypedResults.Ok(await service.StatusAsync(id, cancellationToken));
+            }).WithName("GetCoordinatedSnapshotStatus")
+            .WithSummary("Read sanitized coordinated snapshot age, exact group coverage, block safety, and restorability");
+
+        runs.MapPost("/commit-recovery-point", async Task<Ok<PhysicalRecoveryPointResponseV1>> (
+                Guid id, CommitPhysicalRecoveryPointRequestV1 request,
+                [Microsoft.AspNetCore.Mvc.FromServices] IPhysicalRecoveryPointManifestService service,
+                IAntiforgery antiforgery,
+                HttpContext context, CancellationToken cancellationToken) =>
+            {
+                await antiforgery.ValidateRequestAsync(context);
+                if (request.BackupRunId != id)
+                    throw new ArgumentException("Route backup run does not match the immutable commit request.");
+                return TypedResults.Ok(await service.CommitAsync(request, cancellationToken));
+            }).RequireAuthorization("Admin").RequireRateLimiting("backup-administration")
+            .WithName("CommitPhysicalRecoveryPoint")
+            .WithSummary("Commit signed physical manifest v2 and advertise the recovery point only after required readback verification");
 
         runs.MapPost("/cancel", async Task<Ok<BackupRunResponse>> (
                 Guid id, ClaimsPrincipal user, IBackupService service, IAntiforgery antiforgery,
@@ -197,6 +379,47 @@ public static class BackupEndpoints
         {
             await antiforgery.ValidateRequestAsync(context); await service.DisableNotificationAsync(id, EndpointUser.Id(user), ct); return TypedResults.NoContent();
         }).RequireAuthorization("Admin").WithName("DisableBackupNotificationProfile");
+
+        var physicalRepositories = endpoints.MapGroup("/api/physical-repository-profiles")
+            .RequireAuthorization("Admin")
+            .RequireRateLimiting("backup-administration")
+            .WithTags("Physical repository profiles");
+        physicalRepositories.MapGet("/", async (bool? includeDisabled,
+            IPhysicalRepositoryProfileService service, CancellationToken ct) =>
+            TypedResults.Ok(await service.ListAsync(includeDisabled == true, ct)))
+            .WithName("ListPhysicalRepositoryProfiles")
+            .WithSummary("List safe pgBackRest repository metadata without credentials or raw configuration");
+        physicalRepositories.MapGet("/{id:guid}", async (Guid id,
+            IPhysicalRepositoryProfileService service, CancellationToken ct) =>
+            TypedResults.Ok(await service.GetAsync(id, ct)))
+            .WithName("GetPhysicalRepositoryProfile")
+            .WithSummary("Get one safe pgBackRest repository metadata profile");
+        physicalRepositories.MapPost("/", async (SavePhysicalRepositoryProfileRequest request,
+            ClaimsPrincipal user, IPhysicalRepositoryProfileService service,
+            IAntiforgery antiforgery, HttpContext context, CancellationToken ct) =>
+        {
+            await antiforgery.ValidateRequestAsync(context);
+            return TypedResults.Ok(await service.CreateAsync(request, EndpointUser.Id(user), ct));
+        }).WithName("CreatePhysicalRepositoryProfile")
+            .WithSummary("Create a pgBackRest repository metadata reference");
+        physicalRepositories.MapPut("/{id:guid}", async (Guid id,
+            SavePhysicalRepositoryProfileRequest request, ClaimsPrincipal user,
+            IPhysicalRepositoryProfileService service, IAntiforgery antiforgery,
+            HttpContext context, CancellationToken ct) =>
+        {
+            await antiforgery.ValidateRequestAsync(context);
+            return TypedResults.Ok(await service.UpdateAsync(id, request, EndpointUser.Id(user), ct));
+        }).WithName("UpdatePhysicalRepositoryProfile")
+            .WithSummary("Update repository metadata using optimistic concurrency");
+        physicalRepositories.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal user,
+            IPhysicalRepositoryProfileService service, IAntiforgery antiforgery,
+            HttpContext context, CancellationToken ct) =>
+        {
+            await antiforgery.ValidateRequestAsync(context);
+            await service.DeleteAsync(id, EndpointUser.Id(user), ct);
+            return TypedResults.NoContent();
+        }).WithName("DeletePhysicalRepositoryProfile")
+            .WithSummary("Delete an unreferenced physical repository metadata profile");
 
         var templates = endpoints.MapGroup("/api/backup-templates").RequireAuthorization("Operator").WithTags("Backup profiles");
         templates.MapPost("/", async (SaveBackupTemplateRequest request, ClaimsPrincipal user, IBackupProfileService service,

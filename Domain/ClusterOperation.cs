@@ -17,7 +17,9 @@ public enum OperationKind
     ChangeTableMode,
     Backup,
     Restore,
-    MigrateControlCoordinator
+    MigrateControlCoordinator,
+    CreateClusterRestorePoint,
+    SnapshotClusterChangesBlock
 }
 
 public enum OperationRisk

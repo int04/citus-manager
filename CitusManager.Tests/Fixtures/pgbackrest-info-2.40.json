@@ -1,0 +1,1 @@
+[{"name":"cluster-main","cipher":"aes-256-cbc","status":{"code":0,"message":"ok"},"repo":[{"key":1,"cipher":"aes-256-cbc","status":{"code":0,"message":"ok"}}],"backup":[{"label":"20260822-010203F","type":"full","error":false,"timestamp":{"start":1787360523,"stop":1787360583},"archive":{"start":"000000010000000000000001","stop":"000000010000000000000002"}}]}]

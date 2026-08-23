@@ -1090,6 +1090,7 @@ public sealed class OperationService(
         RestoreRunStatus.RecoveryResolved => OperationStatus.Cancelled,
         RestoreRunStatus.Cancelling => OperationStatus.Cancelling,
         RestoreRunStatus.Cancelled => OperationStatus.Cancelled,
+        RestoreRunStatus.Planned => OperationStatus.AwaitingApproval,
         _ => OperationStatus.Failed
     };
 

@@ -48,7 +48,13 @@ public sealed record BackupArtifactManifest(
     JsonElement? CitusMetadata,
     string? HmacSha256);
 
-public sealed record BackupArtifactWriteResult(string ManifestKey, BackupArtifactManifest Manifest);
+public sealed record BackupArtifactWriteResult(string ManifestKey, BackupArtifactManifest Manifest)
+{
+    // Auxiliary commit metadata. Deliberately excluded from manifest.v1.json so existing
+    // manifest bytes, restore behavior, and HMAC verification remain compatible.
+    public IReadOnlyDictionary<string, string> ObjectPlaintextSha256 { get; init; }
+        = new Dictionary<string, string>(StringComparer.Ordinal);
+}
 
 public interface IBackupArtifactWriter
 {

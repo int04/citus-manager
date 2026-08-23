@@ -25,7 +25,8 @@ public sealed class RestoreService(
     UserManager<ApplicationUser> users,
     IConfiguration configuration,
     ICitusInspector inspector,
-    IControlPlaneLeaseProvider leases) : IRestoreService
+    IControlPlaneLeaseProvider leases,
+    IRecoveryFeatureGate featureGate) : IRestoreService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -34,10 +35,28 @@ public sealed class RestoreService(
     {
         var backup = await db.BackupRuns.Include(x => x.Cluster).Include(x => x.DestinationCopies).SingleOrDefaultAsync(x => x.Id == backupRunId, cancellationToken)
             ?? throw new KeyNotFoundException("Backup run not found.");
+        await featureGate.EnsureNewWorkAllowedAsync(backup.Engine, backup.ClusterId, cancellationToken);
         if (backup.Status is not (BackupRunStatus.Succeeded or BackupRunStatus.PartialSucceeded) || string.IsNullOrWhiteSpace(backup.ManifestJson) ||
             !backup.DestinationCopies.Any(x => x.Status == BackupCopyStatus.Succeeded && x.ManifestCommitted))
             throw new InvalidOperationException("Only a committed, valid backup can be restored.");
+        if (backup.Engine == Domain.BackupEngine.PhysicalPitr)
+        {
+            var point = backup.RecoveryPointId is { } pointId
+                ? await db.ClusterRecoveryPoints.AsNoTracking().SingleOrDefaultAsync(x => x.Id == pointId && x.BackupRunId == backup.Id, cancellationToken)
+                : null;
+            PhysicalRecoveryPointReconciliationRules.EnsureRestoreEligible(point, DateTimeOffset.UtcNow,
+                TimeSpan.FromMinutes(Math.Clamp(configuration.GetValue("Backup:RecoveryPointReconciliation:EvidenceFreshnessMinutes", 120), 5, 1440)));
+            throw new NotSupportedException("Physical restore execution requires the Phase 6 immutable restore orchestrator.");
+        }
         var source = backup.Cluster ?? throw new InvalidOperationException("Backup source cluster is unavailable.");
+        if (!Enum.IsDefined(request.GlobalsConflictPolicy))
+            throw new ArgumentException("Unknown globals conflict policy.", nameof(request.GlobalsConflictPolicy));
+        var snapshot = JsonSerializer.Deserialize<BackupPolicySnapshot>(backup.PolicySnapshotJson, JsonOptions)
+            ?? throw new InvalidOperationException("Backup policy snapshot is invalid.");
+        if (request.RestoreGlobals && !snapshot.IncludeGlobals)
+            throw new InvalidOperationException("This backup does not contain a globals artifact.");
+        if (request.RestoreGlobals && request.GlobalsConflictPolicy == Contracts.GlobalsConflictPolicy.SkipGlobals)
+            throw new ArgumentException("Select FailOnConflict to execute the globals restore; SkipGlobals leaves roles unchanged.", nameof(request.GlobalsConflictPolicy));
 
         ClusterProfile? registered = null;
         RestoreTargetSnapshot target;
@@ -92,6 +111,7 @@ public sealed class RestoreService(
         {
             BackupRunId = backup.Id,
             BackupRun = backup,
+            Engine = backup.Engine,
             SourceClusterId = source.Id,
             TargetClusterId = registered?.Id,
             TargetIdentityHash = targetIdentityHash,
@@ -101,11 +121,15 @@ public sealed class RestoreService(
             MaintenanceAcknowledged = request.MaintenanceAcknowledged,
             ConfirmationHash = sameTarget ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.TypedConfirmation!))) : null,
             RequestedBy = actorId,
+            ParallelJobs = ReadRestoreJobs(backup.PolicySnapshotJson),
+            RestoreGlobals = request.RestoreGlobals && request.GlobalsConflictPolicy != Contracts.GlobalsConflictPolicy.SkipGlobals,
+            GlobalsConflictPolicy = (Domain.GlobalsConflictPolicy)(int)request.GlobalsConflictPolicy,
             CurrentPhase = "Queued"
         };
         db.RestoreRuns.Add(run);
         db.AuditEvents.Add(ClusterService.Audit(actorId, "restore.queue", "restore-run", run.Id,
-            new { backupRunId, run.TargetClusterId, ExternalTarget = registered is null, run.IsSameTarget }));
+            new { backupRunId, run.TargetClusterId, ExternalTarget = registered is null, run.IsSameTarget,
+                run.RestoreGlobals, GlobalsConflictPolicy = run.GlobalsConflictPolicy.ToString() }));
         await db.SaveChangesAsync(cancellationToken);
         return BackupService.MapRestore(run);
     }
@@ -116,17 +140,31 @@ public sealed class RestoreService(
             .SingleOrDefaultAsync(x => x.Id == runId, cancellationToken) ?? throw new KeyNotFoundException("Restore run not found.");
         run.Status = run.Status switch
         {
+            RestoreRunStatus.Planned => RestoreRunStatus.Cancelled,
             RestoreRunStatus.Queued => RestoreRunStatus.Cancelled,
             RestoreRunStatus.Running when run.Steps.Any(x => x.Name is "PreData" or "CitusTopology" or "Data" or "PostData" && x.StartedAt != null)
                 => RestoreRunStatus.RecoveryRequired,
             RestoreRunStatus.Running => RestoreRunStatus.Cancelling,
             _ => throw new InvalidOperationException("Restore run cannot be cancelled in its current state.")
         };
+        if (run.Status == RestoreRunStatus.Cancelled) run.PlanScopeKey = null;
         if (run.Status is RestoreRunStatus.Cancelled or RestoreRunStatus.RecoveryRequired) run.CompletedAt = DateTimeOffset.UtcNow;
         run.Version++;
         db.AuditEvents.Add(ClusterService.Audit(actorId, "restore.cancel", "restore-run", run.Id, new { run.Status }));
         await db.SaveChangesAsync(cancellationToken);
         return BackupService.MapRestore(run);
+    }
+
+    internal static int ReadRestoreJobs(string policySnapshotJson)
+    {
+        try
+        {
+            return Math.Clamp(JsonSerializer.Deserialize<BackupPolicySnapshot>(policySnapshotJson, JsonOptions)?.LogicalRestoreJobs ?? 4, 1, 32);
+        }
+        catch (JsonException)
+        {
+            return 4;
+        }
     }
 
     public async Task<RestoreRunResponse> ResolveRecoveryAsync(

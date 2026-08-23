@@ -29,6 +29,7 @@ public sealed class BackupArtifactWriter(IBackupSecretProtector secretProtector)
         var dataKey = RandomNumberGenerator.GetBytes(32);
         var protectedDataKey = secretProtector.ProtectBytes(dataKey);
         var objects = new List<BackupArtifactObjectManifest>();
+        var objectPlaintextHashes = new Dictionary<string, string>(StringComparer.Ordinal);
         long archiveLength = 0;
         using var archiveHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using var aes = new AesGcm(dataKey, 16);
@@ -45,6 +46,7 @@ public sealed class BackupArtifactWriter(IBackupSecretProtector secretProtector)
                 {
                     var frameManifests = new List<BackupArtifactFrameManifest>();
                     long objectPlaintextLength = 0;
+                    using var objectPlaintextHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                     await using (var objectFile = new FileStream(
                         temporaryPath,
                         FileMode.CreateNew,
@@ -69,6 +71,7 @@ public sealed class BackupArtifactWriter(IBackupSecretProtector secretProtector)
 
                             var plaintext = buffer.AsSpan(0, read);
                             archiveHash.AppendData(plaintext);
+                            objectPlaintextHash.AppendData(plaintext);
                             archiveLength += read;
                             objectPlaintextLength += read;
 
@@ -124,6 +127,7 @@ public sealed class BackupArtifactWriter(IBackupSecretProtector secretProtector)
                             storedLength,
                             objectSha,
                             frameManifests));
+                        objectPlaintextHashes[objectKey] = BackupArtifactFormat.Hex(objectPlaintextHash.GetHashAndReset());
                     }
                 }
                 finally
@@ -160,7 +164,10 @@ public sealed class BackupArtifactWriter(IBackupSecretProtector secretProtector)
                 manifestJson.Length,
                 "application/vnd.citus-manager.backup-manifest+json",
                 cancellationToken);
-            return new BackupArtifactWriteResult(manifestKey, manifest);
+            return new BackupArtifactWriteResult(manifestKey, manifest)
+            {
+                ObjectPlaintextSha256 = objectPlaintextHashes
+            };
         }
         finally
         {

@@ -1,0 +1,43 @@
+@model BackupClusterViewModel
+@using CitusManager.Localization
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<BackupResource> T
+@{ var repositories = Model.Page.PhysicalRepositoryProfiles; }
+<dialog id="physical-repository-dialog" class="backup-dialog backup-dialog-manager" aria-labelledby="physical-repository-title">
+    <div class="backup-dialog-head"><div><p class="eyebrow">@T["Physical.Kicker"]</p><h2 id="physical-repository-title">@T["Action.ManagePhysicalRepositories"]</h2></div><button type="button" class="btn btn-ghost" data-dialog-close aria-label="@T["Common.Close"]"><i class="fa fa-times" aria-hidden="true"></i></button></div>
+    <div class="hidden notice" role="alert" tabindex="-1" data-dialog-feedback></div>
+    <p>@T["Physical.MetadataOnlyHelp"]</p>
+    <div class="backup-manager-grid">
+        <section class="backup-manager-list" aria-labelledby="physical-repository-list-title">
+            <h3 id="physical-repository-list-title">@T["Physical.Repositories"]</h3>
+            <div class="backup-profile-catalog">
+                @if (repositories.Count == 0) { <div class="backup-empty">@T["Physical.Empty"]</div> }
+                @foreach (var repository in repositories)
+                {
+                    <article data-physical-repository="@repository.Id"
+                             data-profile='@System.Text.Json.JsonSerializer.Serialize(repository)'>
+                        <div><strong>@repository.Name</strong><small>@repository.RepositoryId · @repository.ManagementMode · v@repository.Version · @(repository.IsEnabled ? T["Common.Enabled"] : T["Common.Disabled"])</small></div>
+                        <div class="backup-profile-buttons"><button class="btn btn-secondary" type="button" data-physical-repository-edit="@repository.Id">@T["Action.EditTemplate"]</button><button class="btn btn-danger" type="button" data-physical-repository-delete="@repository.Id" data-url="/api/physical-repository-profiles/@repository.Id">@T["Action.Delete"]</button></div>
+                    </article>
+                }
+            </div>
+        </section>
+        <section class="backup-manager-form" aria-labelledby="physical-repository-form-title">
+            <h3 id="physical-repository-form-title">@T["Physical.AddRepository"]</h3>
+            <form id="physical-repository-form" class="backup-editor-form" data-url="/api/physical-repository-profiles">
+                <input type="hidden" name="id" /><input type="hidden" name="version" value="0" />
+                <div class="backup-form-grid">
+                    <div class="field"><label for="physical-name">@T["Profiles.Name"]</label><input id="physical-name" name="name" maxlength="120" required /></div>
+                    <div class="field"><label for="physical-provider">@T["Physical.Provider"]</label><input id="physical-provider" name="provider" value="PgBackRest" readonly required /></div>
+                    <div class="field"><label for="physical-repository-id">@T["Physical.RepositoryId"]</label><input id="physical-repository-id" name="repositoryId" maxlength="128" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" required autocomplete="off" /></div>
+                    <div class="field"><label for="physical-stanza-rule">@T["Physical.StanzaRule"]</label><input id="physical-stanza-rule" name="stanzaNamingRule" value="citus-{clusterId}-{role}-{groupId}" maxlength="128" required autocomplete="off" /><small>@T["Physical.StanzaRuleHelp"]</small></div>
+                    <div class="field"><label for="physical-management-mode">@T["Physical.ManagementMode"]</label><select id="physical-management-mode" name="managementMode"><option value="ExternalRetention">@T["Physical.ExternalRetention"]</option><option value="ManagerControlled">@T["Physical.ManagerControlled"]</option></select><small>@T["Physical.ManagementModeHelp"]</small></div>
+                    <div class="field"><label for="physical-minimum-version">@T["Physical.MinimumVersion"]</label><input id="physical-minimum-version" name="minimumProviderVersion" maxlength="32" placeholder="2.50" pattern="[0-9]+\.[0-9]+(\.[0-9]+){0,2}" /></div>
+                    <label class="check-field"><input name="requiredEncryption" type="checkbox" checked /><span><strong>@T["Physical.RequiredEncryption"]</strong><small>@T["Physical.RequiredEncryptionHelp"]</small></span></label>
+                    <label class="check-field"><input name="isEnabled" type="checkbox" /><span><strong>@T["Common.Enabled"]</strong><small>@T["Physical.EnableHelp"]</small></span></label>
+                </div>
+                <div class="form-actions"><button class="btn btn-secondary" type="button" data-physical-repository-new>@T["Physical.New"]</button><button class="btn btn-primary" type="submit"><span>@T["Physical.Save"]</span></button></div>
+            </form>
+        </section>
+    </div>
+</dialog>

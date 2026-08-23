@@ -53,6 +53,11 @@ public sealed class ApiExceptionHandler(
             response.Extensions["remediationEndpoint"] =
                 $"/api/restore-runs/{restoreBlocker.RestoreId}/resolve-recovery";
         }
+        if (exception is RecoveryFeatureRejectedException feature)
+        {
+            response.Extensions["code"] = feature.Code;
+            response.Extensions["feature"] = feature.Feature;
+        }
 
         httpContext.Response.StatusCode = status;
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext

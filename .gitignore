@@ -12,3 +12,4 @@ node_modules/
 backup-data/
 backup-spool/
 update-backups/
+.codex-*

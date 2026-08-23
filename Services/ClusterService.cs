@@ -23,7 +23,9 @@ public sealed class ClusterService(
     ControlDbContext db,
     ICitusInspector inspector,
     IClusterSecretProtector secrets,
-    IClusterTopologyCache topologyCache) : IClusterService
+    IClusterTopologyCache topologyCache,
+    IRecoveryMetricsLedger recoveryMetrics,
+    IControlPlaneLeaseProvider controlLeases) : IClusterService
 {
     public async Task<IReadOnlyList<ClusterResponse>> GetAllAsync(CancellationToken cancellationToken) =>
         await db.Clusters.AsNoTracking().OrderBy(x => x.Name).Select(x => Map(x)).ToListAsync(cancellationToken);
@@ -75,7 +77,7 @@ public sealed class ClusterService(
         var inventory = await inspector.CollectAsync(cluster, cancellationToken);
         cluster.PostgreSqlVersion = inventory.Capability.PostgreSqlVersion;
         cluster.CitusVersion = inventory.Capability.CitusVersion;
-        cluster.CapabilityJson = JsonSerializer.Serialize(inventory.Capability);
+        cluster.CapabilityJson = CapabilityEvidence(inventory);
         cluster.LastCheckedAt = inventory.CollectedAt;
         db.Clusters.Add(cluster);
         db.AuditEvents.Add(Audit(actorId, "cluster.create", "cluster", cluster.Id,
@@ -95,7 +97,9 @@ public sealed class ClusterService(
             var inventory = await inspector.CollectAsync(cluster, cancellationToken);
             cluster.PostgreSqlVersion = inventory.Capability.PostgreSqlVersion;
             cluster.CitusVersion = inventory.Capability.CitusVersion;
-            cluster.CapabilityJson = JsonSerializer.Serialize(inventory.Capability);
+            var evidence = CapabilityEvidence(inventory);
+            if (!string.Equals(cluster.CapabilityJson, evidence, StringComparison.Ordinal)) cluster.Version++;
+            cluster.CapabilityJson = evidence;
             cluster.LastCheckedAt = inventory.CollectedAt;
             cluster.LastError = null;
             topologyCache.Set(id, inventory);
@@ -124,7 +128,10 @@ public sealed class ClusterService(
         if (active)
             throw new InvalidOperationException("Cluster has an active operation.");
 
+        await using var metricsLease = await controlLeases.TryAcquireClusterAsync(id, cancellationToken)
+            ?? throw new InvalidOperationException("Cluster deletion is busy; retry safely.");
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await recoveryMetrics.FlushClusterAsync(id, cancellationToken);
         await db.RestoreRuns
             .Where(x => x.SourceClusterId == id || x.TargetClusterId == id)
             .ExecuteDeleteAsync(cancellationToken);
@@ -148,17 +155,25 @@ public sealed class ClusterService(
         !string.IsNullOrWhiteSpace(x.ProtectedPassword), !string.IsNullOrWhiteSpace(x.PrometheusBaseUrl), x.IsEnabled,
         x.PostgreSqlVersion, x.CitusVersion, x.LastCheckedAt, x.LastError);
 
+    private static string CapabilityEvidence(ClusterInventoryResponse inventory)
+    {
+        var topology = JsonSerializer.Serialize(inventory.Nodes.OrderBy(x => x.GroupId).ThenBy(x => x.NodeId));
+        var topologyFingerprint = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(topology)));
+        return JsonSerializer.Serialize(new { inventory.Capability, topologyFingerprint });
+    }
+
     private ClusterProfile ToProfile(
         string host, int port, string database, string? username, string? password, ClusterSslMode sslMode) => new()
-    {
-        Name = host.Trim(),
-        Host = host.Trim(),
-        Port = port,
-        Database = database.Trim(),
-        Username = string.IsNullOrWhiteSpace(username) ? null : username.Trim(),
-        ProtectedPassword = string.IsNullOrEmpty(password) ? null : secrets.Protect(password),
-        SslMode = sslMode
-    };
+        {
+            Name = host.Trim(),
+            Host = host.Trim(),
+            Port = port,
+            Database = database.Trim(),
+            Username = string.IsNullOrWhiteSpace(username) ? null : username.Trim(),
+            ProtectedPassword = string.IsNullOrEmpty(password) ? null : secrets.Protect(password),
+            SslMode = sslMode
+        };
 
     internal static AuditEvent Audit(Guid? actorId, string action, string type, object id, object detail) => new()
     {

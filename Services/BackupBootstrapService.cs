@@ -36,6 +36,46 @@ public sealed class BackupBootstrapService(
                 .Where(x => x.Status == BackupRunStatus.Running || x.Status == BackupRunStatus.Cancelling).ToListAsync(cancellationToken);
             foreach (var run in interruptedBackups)
             {
+                var maintenanceState = LogicalBackupEngine.ReadMaintenanceState(run.EnginePlanJson);
+                if (maintenanceState is { ReleasedAt: null })
+                {
+                    var maintenance = scope.ServiceProvider.GetRequiredService<IApplicationMaintenanceProvider>();
+                    try
+                    {
+                        await maintenance.ExitAsync(
+                            new(run.Id, run.ClusterId, maintenanceState.ProviderId),
+                            new(maintenanceState.ProviderId, maintenanceState.LeaseId, maintenanceState.EvidenceId, maintenanceState.EnteredAt),
+                            CancellationToken.None);
+                        maintenanceState = maintenanceState with
+                        {
+                            ReleasedAt = DateTimeOffset.UtcNow,
+                            ReleaseAttemptCount = maintenanceState.ReleaseAttemptCount + 1,
+                            SafeReleaseError = null
+                        };
+                        run.EnginePlanJson = JsonSerializer.Serialize(maintenanceState, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                        db.AuditEvents.Add(ClusterService.Audit(run.RequestedBy, "backup.maintenance.startup-release", "backup-run", run.Id,
+                            new { maintenanceState.ProviderId, maintenanceState.EvidenceId, maintenanceState.ReleasedAt }));
+                        try { await ApplicationMaintenanceAlerts.SetReleaseFailureAsync(db, run, false, CancellationToken.None); } catch { }
+                    }
+                    catch (Exception exception)
+                    {
+                        maintenanceState = maintenanceState with
+                        {
+                            ReleaseAttemptCount = maintenanceState.ReleaseAttemptCount + 1,
+                            SafeReleaseError = "Startup maintenance release failed."
+                        };
+                        run.EnginePlanJson = JsonSerializer.Serialize(maintenanceState, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                        run.Status = BackupRunStatus.Failed;
+                        run.CurrentPhase = "ReleaseMaintenanceFailed";
+                        run.SafeError = "Application maintenance may still be active; operator action is required.";
+                        run.CompletedAt = DateTimeOffset.UtcNow;
+                        db.AuditEvents.Add(ClusterService.Audit(run.RequestedBy, "backup.maintenance.startup-release-failed", "backup-run", run.Id,
+                            new { maintenanceState.ProviderId, maintenanceState.EvidenceId, ErrorType = exception.GetType().Name }));
+                        try { await ApplicationMaintenanceAlerts.SetReleaseFailureAsync(db, run, true, CancellationToken.None); } catch { }
+                        logger.LogCritical(exception, "Startup could not release maintenance for backup run {RunId}.", run.Id);
+                        continue;
+                    }
+                }
                 var retryCount = TryRetryCount(run.PolicySnapshotJson);
                 if (run.Attempt <= retryCount)
                 {

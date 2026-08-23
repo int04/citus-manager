@@ -77,10 +77,26 @@ public sealed record CapabilityResponse(
     int? ServerPort,
     IReadOnlyList<FunctionCapabilityResponse> Functions,
     IReadOnlyList<string> Views,
-    DateTimeOffset CheckedAt);
+    DateTimeOffset CheckedAt)
+{
+    public int PostgreSqlVersionNumber { get; init; }
+    public IReadOnlyList<ExactFunctionCapabilityResponse> ExactFunctions { get; init; } = [];
+    public bool HasMxMetadataWorkers { get; init; }
+    public string ClusterChangeBlockState { get; init; } = "Unknown";
+    public IReadOnlyList<NodeReachabilityResponse> NodeReachability { get; init; } = [];
+    public IReadOnlyList<string> SafetyBlockers { get; init; } = [];
+    public bool SupportsCoordinatedSnapshot { get; init; }
+}
 
 /// <summary>One installed PostgreSQL function signature.</summary>
 public sealed record FunctionCapabilityResponse(string Name, string Arguments, string ResultType);
+
+/// <summary>Exact, extension-owned function signature used by physical backup capability gates.</summary>
+public sealed record ExactFunctionCapabilityResponse(
+    string Signature, bool Available, string? Schema, string? Arguments, string? ResultType);
+
+/// <summary>Sanitized result of one direct, read-only endpoint probe.</summary>
+public sealed record NodeReachabilityResponse(int NodeId, int GroupId, bool Reachable, string Status);
 
 /// <summary>Topology node projected from version-dependent Citus metadata.</summary>
 public sealed record CitusNodeResponse(

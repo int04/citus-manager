@@ -1,0 +1,4 @@
+P00   INFO: backup command begin 2.56.0: --type=incr
+P02 DETAIL: backup file /var/lib/postgresql/data/base/1/3 (50MB, 50%)
+P01 DETAIL: backup file /var/lib/postgresql/data/base/1/4 (100MB, 100%)
+P00   INFO: backup command end: completed successfully
