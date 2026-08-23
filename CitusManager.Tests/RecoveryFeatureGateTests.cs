@@ -135,6 +135,30 @@ public sealed class RecoveryFeatureGateTests
     }
 
     [Fact]
+    public async Task Staged_disabled_physical_policy_is_covered_by_activation_proof()
+    {
+        await using var db = Db(); var cluster = Cluster(); var repo = Repository();
+        var policy = new ClusterBackupPolicy
+        {
+            ClusterId = cluster.Id,
+            IsEnabled = false,
+            Engine = BackupEngine.PhysicalPitr,
+            PhysicalRepositoryProfileId = repo.Id,
+            Version = 1
+        };
+        db.AddRange(cluster, repo, policy); await db.SaveChangesAsync();
+        var gate = Gate(db, new() { PhysicalPitr = true }, new());
+        await Activate(gate, RecoveryFeatures.PhysicalPitr, cluster.Id);
+
+        policy.PhysicalRepositoryProfileId = Guid.NewGuid();
+        policy.Version++;
+        await db.SaveChangesAsync();
+
+        Assert.Equal("FEATURE_PREFLIGHT_STALE",
+            (await gate.GetAsync(RecoveryFeatures.PhysicalPitr, cluster.Id, default)).ReasonCode);
+    }
+
+    [Fact]
     public async Task Snapshot_provider_and_policy_drift_invalidate_activation()
     {
         await using var db = Db(); var cluster = Cluster();

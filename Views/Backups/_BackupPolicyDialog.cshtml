@@ -3,7 +3,10 @@
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<BackupResource> T
 @{ var backupPage = Model.Page; var policy = backupPage.Policy;
-   var features = Model.FeatureStates.ToDictionary(x => x.Feature, x => x.Effective, StringComparer.Ordinal); }
+   var features = Model.FeatureStates.ToDictionary(x => x.Feature, StringComparer.Ordinal);
+   var logicalState = features.GetValueOrDefault("LogicalPortable");
+   var physicalState = features.GetValueOrDefault("PhysicalPitr");
+   var snapshotState = features.GetValueOrDefault("CoordinatedSnapshot"); }
 <dialog id="backup-policy-dialog" class="backup-dialog backup-dialog-wide" aria-labelledby="backup-policy-title">
     <div class="backup-dialog-head"><div><p class="eyebrow">@T["Policy.Legend"]</p><h2 id="backup-policy-title">@T["Action.EditPolicy"]</h2></div><button type="button" class="btn btn-ghost" data-dialog-close aria-label="@T["Common.Close"]"><i class="fa fa-times" aria-hidden="true"></i></button></div>
     <div class="hidden notice" role="alert" tabindex="-1" data-dialog-feedback></div>
@@ -16,7 +19,19 @@
                 <div class="field"><label for="templateId">@T["Policy.Template"]</label><select id="templateId" name="templateId"><option value="">@T["Policy.Custom"]</option>@foreach (var template in backupPage.Templates) { <option value="@template.Id" selected="@(template.Id == policy.TemplateId)">@template.Name · v@template.Version</option> }</select></div>
             </div>
             <div class="backup-form-grid">
-                <div class="field"><label for="backupEngine">@T["Physical.Engine"]</label><select id="backupEngine" name="engine"><option value="LogicalPortable" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.LogicalPortable)" disabled="@(!features.GetValueOrDefault("LogicalPortable"))">@T["Physical.Engine.LogicalPortable"] · @CitusManager.Services.RecoveryMaturityCatalog.LogicalPortable</option><option value="PhysicalPitr" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.PhysicalPitr)" disabled="@(!features.GetValueOrDefault("PhysicalPitr"))">@T["Physical.Engine.PhysicalPitrActive"] · @CitusManager.Services.RecoveryMaturityCatalog.PhysicalPitr</option><option value="CoordinatedSnapshot" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.CoordinatedSnapshot)" disabled="@(!features.GetValueOrDefault("CoordinatedSnapshot"))">@T["Physical.Engine.CoordinatedSnapshot"] · @CitusManager.Services.RecoveryMaturityCatalog.CoordinatedSnapshot</option></select><small>@T["Physical.EngineHelpActive"]</small></div>
+                <div class="field">
+                    <label for="backupEngine">@T["Physical.Engine"]</label>
+                    <select id="backupEngine" name="engine" data-persisted-engine="@policy.Engine">
+                        <option value="LogicalPortable" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.LogicalPortable)" disabled="@(logicalState?.DeploymentEnabled != true)" data-effective="@(logicalState?.Effective == true ? "true" : "false")" data-reason="@logicalState?.ReasonCode">@T["Physical.Engine.LogicalPortable"] · @CitusManager.Services.RecoveryMaturityCatalog.LogicalPortable</option>
+                        <option value="PhysicalPitr" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.PhysicalPitr)" disabled="@(physicalState?.DeploymentEnabled != true)" data-effective="@(physicalState?.Effective == true ? "true" : "false")" data-reason="@physicalState?.ReasonCode">@T["Physical.Engine.PhysicalPitrActive"] · @CitusManager.Services.RecoveryMaturityCatalog.PhysicalPitr</option>
+                        <option value="CoordinatedSnapshot" selected="@(policy.Engine == CitusManager.Contracts.BackupEngine.CoordinatedSnapshot)" disabled="@(snapshotState?.DeploymentEnabled != true)" data-effective="@(snapshotState?.Effective == true ? "true" : "false")" data-reason="@snapshotState?.ReasonCode">@T["Physical.Engine.CoordinatedSnapshot"] · @CitusManager.Services.RecoveryMaturityCatalog.CoordinatedSnapshot</option>
+                    </select>
+                    <small data-engine-state aria-live="polite">@T["Physical.EngineHelpActive"]</small>
+                    @if (User.IsInRole("Admin"))
+                    {
+                        <button class="btn btn-secondary hidden" type="button" data-engine-activate data-cluster-id="@backupPage.Cluster.Id"><span>@T["Physical.EngineActivate"]</span></button>
+                    }
+                </div>
                 <div class="field" data-physical-policy><label for="physicalRepositoryProfileId">@T["Physical.Repository"]</label><select id="physicalRepositoryProfileId" name="physicalRepositoryProfileId"><option value="">@T["Physical.ChooseRepository"]</option>@foreach (var repository in backupPage.PhysicalRepositoryProfiles.Where(x => x.IsEnabled)) { <option value="@repository.Id" selected="@(repository.Id == policy.PhysicalRepositoryProfileId)">@repository.Name · @repository.RepositoryId · v@repository.Version</option> }</select><small>@T["Physical.RepositoryHelp"]</small></div>
             </div>
             <div class="backup-form-grid">

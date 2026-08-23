@@ -238,7 +238,9 @@ public sealed class RecoveryFeatureGate(
 
     private async Task<string> EngineConfigurationFingerprintAsync(string feature, Guid clusterId, CancellationToken ct)
     {
-        var policies = await db.ClusterBackupPolicies.AsNoTracking().Where(x => x.ClusterId == clusterId && x.IsEnabled)
+        // Disabled policies are staged configuration. Include them in the activation proof so
+        // enabling an already-proven policy does not either bypass or immediately stale the gate.
+        var policies = await db.ClusterBackupPolicies.AsNoTracking().Where(x => x.ClusterId == clusterId)
             .OrderBy(x => x.Id).Select(x => new { x.Id, x.Version, x.Engine, x.PhysicalRepositoryProfileId,
                 x.SnapshotProviderProfileId, x.SourcePreference, x.MaxConcurrentNodeBackups,
                 x.MaxConcurrentNodeBackupsPerHost, x.PerNodeProcessMax, x.PerNodeBandwidthLimitBytesPerSecond,

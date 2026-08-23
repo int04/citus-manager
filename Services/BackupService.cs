@@ -313,7 +313,10 @@ public sealed class BackupService(
         var engine = (Domain.BackupEngine)(int)request.Engine;
         if (!Enum.IsDefined(engine))
             throw new ArgumentException("Unknown backup engine.", nameof(request.Engine));
-        await featureGate.EnsureNewWorkAllowedAsync(engine, clusterId, cancellationToken);
+        if (request.Enabled)
+            await featureGate.EnsureNewWorkAllowedAsync(engine, clusterId, cancellationToken);
+        else
+            featureGate.EnsureDeploymentEnabled(engine.ToString());
         var physicalBackupType = (Domain.PhysicalBackupType)(int)request.ScheduledPhysicalBackupType;
         var sourcePreference = (Domain.BackupSourcePreference)(int)request.SourcePreference;
         if (!Enum.IsDefined(physicalBackupType))

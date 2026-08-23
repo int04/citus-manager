@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace CitusManager.Domain;
 
 public enum BackupScheduleUnit
@@ -74,6 +76,7 @@ public enum BackupSourcePreference
     StandbyOnly = 2
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum RepositoryManagementMode
 {
     ExternalRetention = 0,

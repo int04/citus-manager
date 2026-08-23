@@ -121,7 +121,10 @@
   const includeGlobals = artifactPolicyForm?.querySelector('[name="includeGlobals"]');
   const includeRolePasswords = artifactPolicyForm?.querySelector('[name="includeRolePasswords"]');
   const backupEngine = artifactPolicyForm?.querySelector('[name="engine"]');
+  const automaticBackup = artifactPolicyForm?.querySelector('[name="enabled"]');
   const physicalRepository = artifactPolicyForm?.querySelector('[name="physicalRepositoryProfileId"]');
+  const engineState = artifactPolicyForm?.querySelector("[data-engine-state]");
+  const activateEngine = artifactPolicyForm?.querySelector("[data-engine-activate]");
   const syncArtifactMode = () => {
     if (!artifactMode || !dumpJobs) return;
     const custom = artifactMode.value === "CustomStream";
@@ -174,17 +177,44 @@
   includeRolePasswords?.addEventListener("change", syncArtifactMode);
   const syncBackupEngine = () => {
     const physical = backupEngine?.value === "PhysicalPitr";
+    const selected = backupEngine?.selectedOptions[0];
+    const effective = selected?.dataset.effective === "true";
+    const staged = backupEngine?.value === backupEngine?.dataset.persistedEngine;
     artifactPolicyForm?.querySelectorAll("[data-logical-policy]").forEach(node => node.classList.toggle("hidden", physical));
     artifactPolicyForm?.querySelectorAll("[data-physical-policy]").forEach(node => node.classList.toggle("hidden", !physical));
     if (physicalRepository) {
       physicalRepository.required = physical;
       physicalRepository.setCustomValidity(physical && !physicalRepository.value ? message("physicalRepositoryRequired") : "");
     }
+    automaticBackup?.setCustomValidity(!effective && automaticBackup.checked ? message("engineActivationRequired") : "");
+    if (engineState) engineState.textContent = effective ? message("engineReady")
+      : staged ? message("engineActivateHelp") : message("engineStageHelp");
+    activateEngine?.classList.toggle("hidden", effective || !staged || backupEngine?.value === "LogicalPortable");
   };
   backupEngine?.addEventListener("change", syncBackupEngine);
+  automaticBackup?.addEventListener("change", syncBackupEngine);
   physicalRepository?.addEventListener("change", syncBackupEngine);
   syncArtifactMode();
   syncBackupEngine();
+
+  activateEngine?.addEventListener("click", async () => {
+    const feature = backupEngine?.value;
+    const clusterId = activateEngine.dataset.clusterId;
+    if (!feature || !clusterId) return;
+    setBusy(activateEngine, true, message("engineActivating"));
+    try {
+      const base = `/api/admin/recovery-features/${encodeURIComponent(feature)}`;
+      const proof = await request(`${base}/preflight?clusterId=${encodeURIComponent(clusterId)}`, "POST");
+      await request(`${base}/activate?clusterId=${encodeURIComponent(clusterId)}`, "POST", {
+        proofHash: proof.proofHash,
+        proofVersion: proof.proofVersion
+      });
+      window.location.reload();
+    } catch (error) {
+      showFeedback(error.message, true);
+      setBusy(activateEngine, false);
+    }
+  });
 
   document.getElementById("backup-policy")?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -442,6 +472,7 @@
     try { return JSON.parse(node.dataset.profile); } catch { return null; }
   };
   const physicalValue = (profile, name) => profile?.[name] ?? profile?.[name[0].toUpperCase() + name.slice(1)];
+  const physicalManagementMode = value => ({ 0: "ExternalRetention", 1: "ManagerControlled" })[value] ?? value;
   const resetPhysicalRepositoryForm = () => {
     if (!physicalRepositoryForm) return;
     physicalRepositoryForm.reset();
@@ -455,7 +486,10 @@
     const profile = physicalRepositoryData(button.dataset.physicalRepositoryEdit);
     if (!physicalRepositoryForm || !profile) return;
     for (const field of ["id", "name", "provider", "repositoryId", "stanzaNamingRule", "managementMode", "minimumProviderVersion", "version"]) {
-      physicalRepositoryForm.elements[field].value = physicalValue(profile, field) ?? "";
+      const value = physicalValue(profile, field);
+      physicalRepositoryForm.elements[field].value = field === "managementMode"
+        ? physicalManagementMode(value) ?? ""
+        : value ?? "";
     }
     physicalRepositoryForm.elements.requiredEncryption.checked = Boolean(physicalValue(profile, "requiredEncryption"));
     physicalRepositoryForm.elements.isEnabled.checked = Boolean(physicalValue(profile, "isEnabled"));

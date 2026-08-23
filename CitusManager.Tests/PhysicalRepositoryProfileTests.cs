@@ -133,6 +133,20 @@ public sealed class PhysicalRepositoryProfileTests
     }
 
     [Fact]
+    public void Default_ui_serialization_preserves_management_mode_as_enum_name()
+    {
+        var response = new PhysicalRepositoryProfileResponse(
+            Guid.NewGuid(), "Production", "PgBackRest", "repo-prod",
+            "citus-{clusterId}-{role}-{groupId}", RepositoryManagementMode.ExternalRetention,
+            "2.50", true, true, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+
+        var json = JsonSerializer.Serialize(response);
+
+        Assert.Contains("\"ManagementMode\":\"ExternalRetention\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"ManagementMode\":0", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Snapshot_is_immutable_and_resolves_stanza_from_captured_rule()
     {
         var profile = new PhysicalRepositoryProfile
