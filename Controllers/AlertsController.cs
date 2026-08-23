@@ -14,7 +14,7 @@ namespace CitusManager.Controllers;
 public sealed class AlertsController(ControlDbContext db, IStringLocalizer<MonitoringResource> text) : Controller
 {
     public async Task<IActionResult> Index(CancellationToken cancellationToken) => View(
-        await db.Alerts.AsNoTracking().Include(x => x.Cluster).OrderByDescending(x => x.LastSeenAt)
+        await db.Alerts.AsNoTracking().Include(x => x.Cluster).Where(x => x.State != AlertState.Pending).OrderByDescending(x => x.LastSeenAt)
             .Take(500).ToListAsync(cancellationToken));
 
     [HttpPost, Authorize(Policy = "Operator"), ValidateAntiForgeryToken]

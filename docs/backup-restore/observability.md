@@ -1,0 +1,11 @@
+# Backup and restore observability
+
+`GET /metrics` exposes authenticated Prometheus text format from durable Control DB evidence. Scraping never contacts PostgreSQL nodes, agents, repositories, or snapshot providers. Metric labels use only engine/status/operation/group/state and normalized durable identifiers explicitly required by the metric contract; hostname, database, user, repository and provider error text are excluded.
+
+Unknown evidence is omitted. It is never exported as a healthy zero. Terminal workflow facts are copied idempotently into the append-only `RecoveryMetricObservations` ledger before explicit deletion and by a leased, fixed-size reconciliation worker. Pending facts update bounded, cluster-scoped `RecoveryMetricAggregates` components behind an applied fence; each batch loads only the exact component keys it touches. Scrapes merge components into the public label sets instead of scanning historical facts. Thus different cluster leases cannot lose global counter/histogram increments, and source retention, duplicate delivery, history size, and manager restart cannot decrease or double-count metrics. Durable rotating sweep cursors prevent clusters beyond the configured per-cycle cap from starving.
+
+Node series include normalized `cluster` and numeric Citus `group` labels. Physical node `type` comes from the exact provider backup set (`Full`, `Differential`, or `Incremental`); unknown type is omitted. WAL archive lag is the fixed latency from the exact durable probe request `IssuedAt` to its successful typed result `CoveredAt`; it is never recovery-point age or time-since-proof freshness.
+
+Critical alert codes: `SnapshotBlockOverdue`, `RecoveryEvidenceLost`, `RpoExceeded`, `WalArchiveGap`, `MandatoryAgentOffline`, `RestoreTargetFailed`, `ManifestIntegrity`. Warning codes: `RestoreDrillOverdue`, `BaseBackupStale`, `SecondaryCopyFailed`, `ExternalRetentionDrift`. Repository-capacity and standby-lag alerts are intentionally absent when there is no authoritative capacity/replication evidence.
+
+The endpoint requires the `Operator` policy. Prometheus must authenticate through the deployment's existing ingress/auth mechanism. Alert acknowledgement is available to operators; resolution remains evidence-driven.

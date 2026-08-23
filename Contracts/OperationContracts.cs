@@ -104,6 +104,14 @@ public sealed record ApproveCoordinatorMigrationRequest
     [Required, MaxLength(255)] public required string TypedConfirmation { get; init; }
 }
 
+/// <summary>Confirms that an Admin manually reconciled a coordinator migration left in an uncertain state.</summary>
+public sealed record ResolveCoordinatorMigrationRecoveryRequest
+{
+    public bool ManualRecoveryCompleted { get; init; }
+    [Required, MaxLength(36)] public required string TypedConfirmation { get; init; }
+    [Required, MaxLength(2000)] public required string ResolutionNote { get; init; }
+}
+
 public sealed record RebalanceMoveSummary(
     string? SourceHost, int? SourcePort, string? TargetHost, int? TargetPort,
     string? Table, long? ShardId, long? Bytes);
@@ -125,7 +133,7 @@ public sealed record OperationProgressSnapshot(
     int? MovesProcessed, int? MovesTotal, long? BytesProcessed, long? BytesTotal,
     string? CurrentSource, string? CurrentTarget, string? CurrentTable, long? CurrentShard,
     long? JobId, DateTimeOffset LastUpdatedAt, DateTimeOffset? StalledAt,
-    string? SqlState, string? Error);
+    string? SqlState, string? Error, string? PostgreSqlProgressJson = null);
 
 /// <summary>Durable operation returned to the UI.</summary>
 public sealed record OperationResponse(

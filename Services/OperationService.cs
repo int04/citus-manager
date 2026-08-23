@@ -64,6 +64,9 @@ public interface IOperationService
         CancellationToken cancellationToken);
     Task<OperationResponse> ApproveCoordinatorMigrationAsync(
         Guid id, ApproveCoordinatorMigrationRequest request, Guid actorId, CancellationToken cancellationToken);
+    Task<OperationResponse> ResolveCoordinatorMigrationRecoveryAsync(
+        Guid id, ResolveCoordinatorMigrationRecoveryRequest request, Guid actorId,
+        CancellationToken cancellationToken);
     Task<RebalancePreviewResponse> PreviewRebalanceAsync(
         Guid clusterId, bool drainOnly, string? workerHost, int? workerPort, CancellationToken cancellationToken);
     Task<ActiveOperationSummaryResponse?> GetActiveAsync(Guid clusterId, CancellationToken cancellationToken);
@@ -86,7 +89,8 @@ public sealed class OperationService(
     ICitusMutator mutator,
     IDatabaseMaintenanceService maintenance,
     ICoordinatorMigrationService coordinatorMigrations,
-    ICoordinatorLogicalMigrationService logicalCoordinatorMigration) : IOperationService
+    ICoordinatorLogicalMigrationService logicalCoordinatorMigration,
+    IControlPlaneLeaseProvider leases) : IOperationService
 {
     public async Task<IReadOnlyList<OperationResponse>> GetAllAsync(
         Guid? clusterId, CancellationToken cancellationToken)
@@ -406,6 +410,7 @@ public sealed class OperationService(
 
         var cluster = await db.Clusters.SingleOrDefaultAsync(x => x.Id == clusterId, cancellationToken)
             ?? throw new KeyNotFoundException("Cluster not found.");
+        await EnsureNoUnresolvedCoordinatorMigrationAsync(clusterId, cancellationToken);
         await EnsureNoActiveBackupOrRestoreAsync(clusterId, cancellationToken);
         CoordinatorMigrationPlan migration;
         try
@@ -440,6 +445,7 @@ public sealed class OperationService(
         var cluster = await db.Clusters.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == clusterId, cancellationToken)
             ?? throw new KeyNotFoundException("Cluster not found.");
+        await EnsureNoUnresolvedCoordinatorMigrationAsync(clusterId, cancellationToken);
         try
         {
             var registeredNow = await coordinatorMigrations.EnsureSourceCoordinatorRegisteredAsync(
@@ -484,6 +490,7 @@ public sealed class OperationService(
             ?? throw new InvalidOperationException("Coordinator migration details are missing.");
         OperationSafety.ValidateCoordinatorMigrationApprovalRequest(request, migration.TargetHost, migration.TargetPort);
         await EnsureNoActiveBackupOrRestoreAsync(operation.ClusterId, cancellationToken);
+        await EnsureNoUnresolvedCoordinatorMigrationAsync(operation.ClusterId, cancellationToken, operation.Id);
         var cluster = await db.Clusters.SingleAsync(x => x.Id == operation.ClusterId, cancellationToken);
         if (!string.Equals(cluster.Host, migration.SourceHost, StringComparison.OrdinalIgnoreCase) ||
             cluster.Port != migration.SourcePort || cluster.Version != migration.SourceProfileVersion)
@@ -532,6 +539,115 @@ public sealed class OperationService(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Map(operation);
+    }
+
+    public async Task<OperationResponse> ResolveCoordinatorMigrationRecoveryAsync(
+        Guid id, ResolveCoordinatorMigrationRecoveryRequest request, Guid actorId,
+        CancellationToken cancellationToken)
+    {
+        ValidateCoordinatorRecoveryResolutionRequest(id, request);
+        var note = request.ResolutionNote.Trim();
+        var operation = await db.Operations.Include(x => x.Cluster).Include(x => x.Steps)
+            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken)
+            ?? throw new KeyNotFoundException("Operation not found.");
+        if (operation.Kind != OperationKind.MigrateControlCoordinator ||
+            operation.Status != OperationStatus.RecoveryRequired)
+            throw new InvalidOperationException(
+                "Only a coordinator migration requiring manual recovery can be resolved.");
+        var cluster = operation.Cluster ?? throw new InvalidOperationException("Cluster is unavailable.");
+
+        await using var lease = await leases.TryAcquireClusterAsync(cluster.Id, cancellationToken);
+        if (lease is null)
+            throw new InvalidOperationException("The cluster is busy; retry after active work finishes.");
+
+        var activeBackup = await db.BackupRuns.AnyAsync(x => x.ClusterId == cluster.Id &&
+            (x.Status == BackupRunStatus.Queued || x.Status == BackupRunStatus.Running ||
+             x.Status == BackupRunStatus.RetryScheduled || x.Status == BackupRunStatus.Cancelling), cancellationToken);
+        var activeRestore = await db.RestoreRuns.AnyAsync(x =>
+            (x.SourceClusterId == cluster.Id || x.TargetClusterId == cluster.Id) &&
+            (x.Status == RestoreRunStatus.Queued || x.Status == RestoreRunStatus.Running ||
+             x.Status == RestoreRunStatus.Cancelling), cancellationToken);
+        var activeOperation = await db.Operations.AnyAsync(x => x.ClusterId == cluster.Id && x.Id != id &&
+            (x.Status == OperationStatus.Approved || x.Status == OperationStatus.Running ||
+             x.Status == OperationStatus.Cancelling), cancellationToken);
+        if (activeBackup || activeRestore || activeOperation)
+            throw new InvalidOperationException(
+                "Coordinator migration recovery cannot be resolved while cluster work is active.");
+
+        var validation = await coordinatorMigrations.ValidateRecoveredCoordinatorAsync(cluster, cancellationToken);
+        var inventory = await inspector.CollectAsync(cluster, cancellationToken);
+        var coordinators = inventory.Nodes.Where(x => x.GroupId == 0 &&
+            x.Role.Equals("primary", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (coordinators.Count != 1 || !coordinators[0].IsActive ||
+            !coordinators[0].HasMetadata || !coordinators[0].MetadataSynced)
+            throw new InvalidOperationException(
+                "Fresh validation did not find exactly one active, metadata-synchronized control coordinator.");
+        if (inventory.Nodes.Any(x => !x.IsActive || x.HasMetadata && !x.MetadataSynced))
+            throw new InvalidOperationException(
+                "Fresh validation found inactive nodes or unsynchronized Citus metadata.");
+        var resolvedAt = DateTimeOffset.UtcNow;
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await AcquireClusterTransactionLockAsync(cluster.Id, cancellationToken);
+        var competing = await db.Operations.AnyAsync(x => x.ClusterId == cluster.Id && x.Id != id &&
+            (x.Status == OperationStatus.Approved || x.Status == OperationStatus.Running ||
+             x.Status == OperationStatus.Cancelling), cancellationToken);
+        if (competing)
+            throw new DbUpdateConcurrencyException("Cluster work started during recovery validation; retry safely.");
+        var unresolved = await db.Operations.Include(x => x.Steps).Where(x =>
+                x.ClusterId == cluster.Id && x.Kind == OperationKind.MigrateControlCoordinator &&
+                x.Status == OperationStatus.RecoveryRequired)
+            .OrderBy(x => x.RequestedAt).ToListAsync(cancellationToken);
+        if (unresolved.All(x => x.Id != id))
+            throw new DbUpdateConcurrencyException("Coordinator migration recovery state changed.");
+        var supersededPlans = await db.Operations.Where(x => x.ClusterId == cluster.Id &&
+                x.Kind == OperationKind.MigrateControlCoordinator &&
+                x.Status == OperationStatus.AwaitingApproval && x.StartedAt == null)
+            .ToListAsync(cancellationToken);
+        foreach (var plan in supersededPlans)
+        {
+            plan.Status = OperationStatus.Cancelled;
+            plan.CompletedAt = resolvedAt;
+            plan.SafeError = $"Superseded while resolving coordinator migration recovery {id}; this plan had not started.";
+            plan.Version++;
+        }
+
+        foreach (var item in unresolved)
+        {
+            item.Status = OperationStatus.RecoveryResolved;
+            item.CompletedAt ??= resolvedAt;
+            item.Version++;
+            item.Steps.Add(new OperationStep
+            {
+                OperationId = item.Id,
+                Sequence = item.Steps.Count == 0 ? 1 : item.Steps.Max(x => x.Sequence) + 1,
+                Name = "manual-recovery-resolution",
+                Status = "Succeeded",
+                Detail = $"Fresh coordinator validation succeeded. Resolution note: {note}",
+                StartedAt = resolvedAt,
+                CompletedAt = resolvedAt
+            });
+            db.AuditEvents.Add(ClusterService.Audit(actorId,
+                "coordinator-migration.recovery-resolved", "operation", item.Id,
+                new { cluster.Id, validation.Host, validation.Port, validation.CoordinatorNodeId,
+                    validation.TopologyFingerprint, validation.ValidatedAt, resolvedAt, note,
+                    nodeCount = inventory.Nodes.Count, tableCount = inventory.Tables.Count,
+                    supersededAwaitingOperationIds = supersededPlans.Select(x => x.Id),
+                    resolutionRequestOperationId = id }));
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Map(unresolved.Single(x => x.Id == id));
+    }
+
+    internal static void ValidateCoordinatorRecoveryResolutionRequest(
+        Guid id, ResolveCoordinatorMigrationRecoveryRequest request)
+    {
+        if (!request.ManualRecoveryCompleted)
+            throw new ArgumentException("Manual recovery completion must be acknowledged.");
+        if (!string.Equals(request.TypedConfirmation, id.ToString(), StringComparison.Ordinal))
+            throw new ArgumentException("Typed confirmation must exactly match the operation ID.");
+        if (string.IsNullOrWhiteSpace(request.ResolutionNote))
+            throw new ArgumentException("A manual recovery summary is required.");
     }
 
     public async Task<RebalancePreviewResponse> PreviewRebalanceAsync(
@@ -803,6 +919,7 @@ public sealed class OperationService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await AcquireClusterTransactionLockAsync(clusterId, cancellationToken);
         await EnsureNoActiveBackupOrRestoreAsync(clusterId, cancellationToken);
+        await EnsureNoUnresolvedCoordinatorMigrationAsync(clusterId, cancellationToken);
 
         var matching = await db.Operations.Include(x => x.Steps).SingleOrDefaultAsync(x =>
             x.ClusterId == clusterId && x.IdempotencyKey == plan.IdempotencyKey, cancellationToken);
@@ -875,8 +992,25 @@ public sealed class OperationService(
         }
     }
 
+    private async Task EnsureNoUnresolvedCoordinatorMigrationAsync(
+        Guid clusterId, CancellationToken cancellationToken, Guid? excludedOperationId = null)
+    {
+        var unresolved = await db.Operations.AsNoTracking()
+            .Where(x => x.ClusterId == clusterId && x.Id != excludedOperationId &&
+                        x.Kind == OperationKind.MigrateControlCoordinator &&
+                        x.Status == OperationStatus.RecoveryRequired &&
+                        x.Steps.Any(step => step.Name == "source-write-fence" && step.Status == "Succeeded"))
+            .OrderByDescending(x => x.RequestedAt)
+            .Select(x => x.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (unresolved != Guid.Empty)
+            throw new CoordinatorMigrationRecoveryRequiredException(unresolved,
+                $"Coordinator migration {unresolved} requires manual recovery resolution before new cluster work can start.");
+    }
+
     private async Task AcquireClusterTransactionLockAsync(Guid clusterId, CancellationToken cancellationToken)
     {
+        if (!db.Database.IsRelational()) return;
         if (db.Database.GetDbConnection() is not NpgsqlConnection) return;
         var lockKey = BitConverter.ToInt64(SHA256.HashData(clusterId.ToByteArray()), 0);
         await db.Database.ExecuteSqlInterpolatedAsync(
@@ -1090,6 +1224,7 @@ public sealed class OperationService(
         RestoreRunStatus.RecoveryResolved => OperationStatus.Cancelled,
         RestoreRunStatus.Cancelling => OperationStatus.Cancelling,
         RestoreRunStatus.Cancelled => OperationStatus.Cancelled,
+        RestoreRunStatus.Planned => OperationStatus.AwaitingApproval,
         _ => OperationStatus.Failed
     };
 

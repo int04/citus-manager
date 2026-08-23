@@ -30,12 +30,20 @@ namespace CitusManager.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<int>("ActiveObservationCount")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("ClusterId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Detail")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("EvidenceCode")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
 
                     b.Property<string>("Fingerprint")
                         .IsRequired()
@@ -54,6 +62,9 @@ namespace CitusManager.Data.Migrations
                     b.Property<int>("NotificationAttempts")
                         .HasColumnType("integer");
 
+                    b.Property<int>("RecoveryObservationCount")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset?>("ResolvedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -69,6 +80,10 @@ namespace CitusManager.Data.Migrations
                         .HasColumnType("character varying(255)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ClusterId", "Fingerprint")
+                        .IsUnique()
+                        .HasFilter("\"State\" <> 2");
 
                     b.HasIndex("ClusterId", "Fingerprint", "State");
 
@@ -184,6 +199,444 @@ namespace CitusManager.Data.Migrations
                     b.ToTable("AuditEvents");
                 });
 
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentCertificate", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("NotBefore")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Thumbprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Thumbprint")
+                        .IsUnique();
+
+                    b.HasIndex("AgentId", "ExpiresAt");
+
+                    b.ToTable("BackupAgentCertificates");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentEnrollmentToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("ExpiresAt", "UsedAt", "RevokedAt");
+
+                    b.ToTable("BackupAgentEnrollmentTokens");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentHeartbeat", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StatusJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgentId", "RecordedAt");
+
+                    b.ToTable("BackupAgentHeartbeats");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentInstance", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CapabilitiesJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("DataDirectoryHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("InstanceId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTimeOffset>("LastDiscoveredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PostgresMajor")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SystemIdentifier")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("TimelineId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgentId", "InstanceId")
+                        .IsUnique();
+
+                    b.HasIndex("SystemIdentifier", "TimelineId");
+
+                    b.ToTable("BackupAgentInstances");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("AgentInstanceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("BackupRunNodeId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("EncryptedDiagnosticReference")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LeaseOwner")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Nonce")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("Operation")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("PayloadSchemaVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<long>("ProcessedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SafeError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<long?>("TotalBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgentInstanceId");
+
+                    b.HasIndex("Nonce")
+                        .IsUnique();
+
+                    b.HasIndex("AgentId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "LeaseExpiresAt");
+
+                    b.HasIndex("AgentId", "Status", "LeaseExpiresAt");
+
+                    b.HasIndex("Operation", "BackupRunNodeId", "IssuedAt");
+
+                    b.ToTable("BackupAgentJobs");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentJobAttempt", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("HeartbeatAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SafeError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId", "AttemptNumber")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "HeartbeatAt");
+
+                    b.ToTable("BackupAgentJobAttempts");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentRegistration", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AgentVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CapabilitiesJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("HostId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("HostIdentityHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<bool>("IsRevoked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTimeOffset?>("LastHeartbeatAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OperatingSystem")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTimeOffset>("RegisteredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RestoreAuthorizationKeyId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int?>("RestoreAuthorizationKeyVersion")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HostId")
+                        .IsUnique();
+
+                    b.HasIndex("HostIdentityHash")
+                        .IsUnique();
+
+                    b.HasIndex("IsRevoked", "LastHeartbeatAt");
+
+                    b.ToTable("BackupAgentRegistrations");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentRequestNonce", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("NonceHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("SeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("AgentId", "NonceHash")
+                        .IsUnique();
+
+                    b.ToTable("BackupAgentRequestNonces");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupArtifact", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("BackupRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("BackupRunNodeId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ContentType")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("EncryptionMetadataJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Kind")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<long>("PlainLength")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RelativePath")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("RequiredForRestore")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("StoredLength")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BackupRunId", "RelativePath")
+                        .IsUnique();
+
+                    b.HasIndex("BackupRunNodeId", "Kind");
+
+                    b.ToTable("BackupArtifacts");
+                });
+
             modelBuilder.Entity("CitusManager.Domain.BackupDestinationCopy", b =>
                 {
                     b.Property<long>("Id")
@@ -265,6 +718,9 @@ namespace CitusManager.Data.Migrations
                     b.Property<int>("Attempt")
                         .HasColumnType("integer");
 
+                    b.Property<string>("CapabilitySnapshotJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("CitusMetadataJson")
                         .HasColumnType("text");
 
@@ -273,6 +729,16 @@ namespace CitusManager.Data.Migrations
 
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("CompletedMandatoryNodeGroupCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("ConsistencyClass")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -284,6 +750,14 @@ namespace CitusManager.Data.Migrations
                     b.Property<string>("DiagnosticTail")
                         .HasColumnType("text");
 
+                    b.Property<int>("Engine")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("EnginePlanJson")
+                        .HasColumnType("text");
+
                     b.Property<long?>("EstimatedSourceBytes")
                         .HasColumnType("bigint");
 
@@ -292,6 +766,21 @@ namespace CitusManager.Data.Migrations
 
                     b.Property<bool>("IsPinned")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LastRestoreDrillAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastRestoreDrillReportSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("LastRestoreDrillRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("MandatoryNodeGroupCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("ManifestHmac")
                         .HasMaxLength(128)
@@ -302,6 +791,11 @@ namespace CitusManager.Data.Migrations
 
                     b.Property<int>("ObjectCount")
                         .HasColumnType("integer");
+
+                    b.Property<int>("OperationKind")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<Guid?>("PolicyId")
                         .HasColumnType("uuid");
@@ -316,8 +810,21 @@ namespace CitusManager.Data.Migrations
                     b.Property<long>("ProcessedBytes")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("RecoveryPointId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("RecoverySetComplete")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid?>("RequestedBy")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("Restorability")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<Guid?>("RetriedFromRunId")
                         .HasColumnType("uuid");
@@ -345,6 +852,8 @@ namespace CitusManager.Data.Migrations
 
                     b.HasIndex("PolicyId");
 
+                    b.HasIndex("RecoveryPointId");
+
                     b.HasIndex("RetriedFromRunId");
 
                     b.HasIndex("RetryAt");
@@ -354,6 +863,135 @@ namespace CitusManager.Data.Migrations
                     b.HasIndex("ClusterId", "Status");
 
                     b.ToTable("BackupRuns");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupRunNode", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BackupRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BackupStartLsn")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("BackupStopLsn")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("CitusGroupId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CitusNodeId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CitusVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CurrentPhase")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("DiagnosticJson")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("HeartbeatAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("HostIdentityHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("InstanceId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("LogicalRole")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("PostgresMajor")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ProcessedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ProviderBackupSetId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ProviderStanza")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("SafeError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("SourceRole")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("SystemIdentifier")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("TimelineId")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("TotalBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<string>("WalCoverageProbeLsn")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("WalCoverageSegment")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgentId", "Status");
+
+                    b.HasIndex("BackupRunId", "CitusGroupId")
+                        .IsUnique();
+
+                    b.HasIndex("BackupRunId", "Status");
+
+                    b.HasIndex("SystemIdentifier", "TimelineId");
+
+                    b.ToTable("BackupRunNodes");
                 });
 
             modelBuilder.Entity("CitusManager.Domain.BackupRunStep", b =>
@@ -535,11 +1173,56 @@ namespace CitusManager.Data.Migrations
                     b.Property<bool>("EncryptionEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("Engine")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<bool>("IncludeGlobals")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IncludeRolePasswords")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset?>("LastScheduledAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("LogicalArtifactMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("LogicalConsistencyMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("LogicalDumpJobs")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<int>("LogicalRestoreJobs")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(4);
+
+                    b.Property<int>("MaxConcurrentNodeBackups")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(2);
+
+                    b.Property<int>("MaxConcurrentNodeBackupsPerHost")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
 
                     b.Property<int>("MinuteOfHour")
                         .HasColumnType("integer");
@@ -549,6 +1232,25 @@ namespace CitusManager.Data.Migrations
 
                     b.Property<long>("ObjectSizeBytes")
                         .HasColumnType("bigint");
+
+                    b.Property<long?>("PerNodeBandwidthLimitBytesPerSecond")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("PerNodeProcessMax")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("PhysicalRepositoryProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RecoveryPointIntervalMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(60);
+
+                    b.Property<int>("RestoreDrillMaxAgeDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30);
 
                     b.Property<int>("RetentionMaxAgeDays")
                         .HasColumnType("integer");
@@ -577,6 +1279,34 @@ namespace CitusManager.Data.Migrations
                     b.Property<int>("ScheduleUnit")
                         .HasColumnType("integer");
 
+                    b.Property<int>("ScheduledPhysicalBackupType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<bool>("ScheduledRestoreDrillEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<int>("SnapshotBlockTimeoutMs")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(60000);
+
+                    b.Property<int>("SnapshotCreateSafetyMarginMs")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(10000);
+
+                    b.Property<Guid?>("SnapshotProviderProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SourcePreference")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<Guid?>("SourceTemplateId")
                         .HasColumnType("uuid");
 
@@ -598,7 +1328,16 @@ namespace CitusManager.Data.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("integer");
 
+                    b.Property<int>("WalArchiveWaitSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(300);
+
                     b.HasKey("Id");
+
+                    b.HasIndex("PhysicalRepositoryProfileId");
+
+                    b.HasIndex("SnapshotProviderProfileId");
 
                     b.HasIndex("SourceTemplateId");
 
@@ -837,6 +1576,169 @@ namespace CitusManager.Data.Migrations
                     b.ToTable("ClusterQueryEndpoints");
                 });
 
+            modelBuilder.Entity("CitusManager.Domain.ClusterRecoveryPoint", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BackupRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ConsistencyClass")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("CoordinatorRestorePointLsn")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("CoveredGroupCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Engine")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LastReconciledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LastRestoreDrillAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastRestoreDrillReportSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("LastRestoreDrillRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("MandatoryGroupCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ManifestHmac")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("ManifestJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(63)
+                        .HasColumnType("character varying(63)");
+
+                    b.Property<DateTimeOffset?>("NextReconcileAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("ReconciliationDegraded")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("ReconciliationEvidenceJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("ReconciliationFailureCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("ReconciliationReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Restorability")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("TopologyFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset?>("ValidatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BackupRunId")
+                        .IsUnique();
+
+                    b.HasIndex("ClusterId", "Name")
+                        .IsUnique();
+
+                    b.HasIndex("ClusterId", "Restorability", "CreatedAt");
+
+                    b.ToTable("ClusterRecoveryPoints");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.ClusterRecoveryPointNode", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("CitusGroupId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("NodeBackupSetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProviderSnapshotId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid>("RecoveryPointId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SystemIdentifier")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("TimelineId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("WalCoverageProbeLsn")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("WalCoverageSegment")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NodeBackupSetId");
+
+                    b.HasIndex("RecoveryPointId", "CitusGroupId")
+                        .IsUnique();
+
+                    b.ToTable("ClusterRecoveryPointNodes");
+                });
+
             modelBuilder.Entity("CitusManager.Domain.MetricSample", b =>
                 {
                     b.Property<long>("Id")
@@ -868,6 +1770,178 @@ namespace CitusManager.Data.Migrations
                     b.HasIndex("ClusterId", "Name", "CollectedAt");
 
                     b.ToTable("MetricSamples");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.NodeBackupSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BackupStartLsn")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("BackupStopLsn")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("CitusGroupId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsCurrentlyAvailable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTimeOffset>("LastReconciledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Origin")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("PostgresMajor")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ProviderBackupSetId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ProviderMetadataJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ProviderRepositoryId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ProviderStanza")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<long?>("RepositorySizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SystemIdentifier")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("TimelineId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Type")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsCurrentlyAvailable", "LastReconciledAt");
+
+                    b.HasIndex("ClusterId", "CitusGroupId", "CompletedAt");
+
+                    b.HasIndex("Provider", "ProviderRepositoryId", "ProviderStanza", "ProviderBackupSetId")
+                        .IsUnique();
+
+                    b.ToTable("NodeBackupSets");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.NodeBackupSetReconciliationObservation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("ArchiveRangeChanged")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ArchiveStart")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ArchiveStop")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("ExistsAtProvider")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LsnStart")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("LsnStop")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("NodeBackupSetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ObservedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ObservedPostgresMajor")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ObservedSystemIdentifier")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("ObservedTimelineId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("PostgresMajorDrifted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ProviderObservationJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("SystemIdentifierDrifted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("TimelineDrifted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("WalGapDetected")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("WalRangeChanged")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExistsAtProvider", "ObservedAt");
+
+                    b.HasIndex("NodeBackupSetId", "ObservedAt")
+                        .IsUnique();
+
+                    b.ToTable("NodeBackupSetReconciliationObservations");
                 });
 
             modelBuilder.Entity("CitusManager.Domain.NotificationDelivery", b =>
@@ -1050,7 +2124,723 @@ namespace CitusManager.Data.Migrations
                     b.ToTable("OperationSteps");
                 });
 
-            modelBuilder.Entity("CitusManager.Domain.RestoreRun", b =>
+            modelBuilder.Entity("CitusManager.Domain.PhysicalBackupLease", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("AcquiredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OwnerInstanceId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid>("OwnerRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ResourceKey")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResourceKey")
+                        .IsUnique();
+
+                    b.HasIndex("OwnerRunId", "ExpiresAt");
+
+                    b.ToTable("PhysicalBackupLeases");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.PhysicalReconciliationScopeState", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("CitusGroupId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ConsecutiveFailures")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("LastAttemptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LastSucceededAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ProviderRepositoryId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ProviderStanza")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NextAttemptAt", "LastAttemptedAt");
+
+                    b.HasIndex("ClusterId", "CitusGroupId", "Provider", "ProviderRepositoryId", "ProviderStanza")
+                        .IsUnique();
+
+                    b.ToTable("PhysicalReconciliationScopeStates");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.PhysicalRepositoryProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<int>("ManagementMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("MinimumProviderVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("RepositoryId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<bool>("RequiredEncryption")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("StanzaNamingRule")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.HasIndex("Provider", "RepositoryId")
+                        .IsUnique();
+
+                    b.ToTable("PhysicalRepositoryProfiles");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RecoveryFeatureActivation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ActivatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ActivatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("DeactivatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DeactivatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Feature")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("IsActivated")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("PreflightedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProofHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("ProofVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ScopeKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SubjectFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Feature", "ScopeKey")
+                        .IsUnique();
+
+                    b.ToTable("RecoveryFeatureActivations");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RecoveryMetricAggregate", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("ComponentClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LabelsJson")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("SeriesKey")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("Suffix")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double>("Value")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SeriesKey")
+                        .IsUnique();
+
+                    b.HasIndex("ComponentClusterId", "SeriesKey");
+
+                    b.ToTable("RecoveryMetricAggregates");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RecoveryMetricObservation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("AppliedToAggregates")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("BackupType")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<long>("Bytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("CitusGroupId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("DurationSeconds")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("Engine")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Operation")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceKey")
+                        .IsRequired()
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)");
+
+                    b.Property<long?>("SourceNodeId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceKey")
+                        .IsUnique();
+
+                    b.HasIndex("ClusterId", "AppliedToAggregates", "Id");
+
+                    b.HasIndex("Kind", "ClusterId", "CitusGroupId");
+
+                    b.HasIndex("Kind", "SourceId", "SourceNodeId")
+                        .IsUnique();
+
+                    b.ToTable("RecoveryMetricObservations");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RecoveryPointProtection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("RecoveryPointId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReleasedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecoveryPointId", "Kind", "ReleasedAt");
+
+                    b.ToTable("RecoveryPointProtections");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RecoveryRetentionPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthorizationHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("ClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("FirstApprovedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("InventoryFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("MutationFencedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PlanHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PlanJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("PolicyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RepositoryId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid>("RepositoryProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequestedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SafeErrorCode")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("SecondApprovedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Stanza")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlanHash")
+                        .IsUnique();
+
+                    b.HasIndex("PolicyId");
+
+                    b.HasIndex("RepositoryId", "Stanza", "Status");
+
+                    b.ToTable("RecoveryRetentionPlans");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RecoveryRetentionPolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ManagementMode")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("ManagerExpirationEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("MaximumAgeDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MinimumPoints")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PolicyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("RepositoryId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid>("RepositoryProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Stanza")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RepositoryProfileId");
+
+                    b.HasIndex("ClusterId", "RepositoryProfileId", "RepositoryId", "Stanza", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("RecoveryRetentionPolicies");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RecoverySweepCursor", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid?>("LastClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Offset")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("RecoverySweepCursors");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RestoreDrillEnvironmentProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("AcknowledgedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BackupRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CleanupAdapter")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("CleanupConfigurationProfileId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Engine")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EnginePlanJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("LastScheduledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ManifestSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("MaxEvidenceAgeDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MinuteOfHour")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("NetworkIsolated")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("NextRunAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ProfileVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("RecoveryPointId")
+                        .HasColumnType("uuid");
+
+                    b.Property<TimeOnly>("RunAtLocalTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<int>("RunOnDayOfMonth")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RunOnDayOfWeek")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ScheduleInterval")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ScheduleUnit")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SourceClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TargetClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("TopologyFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TargetClusterId");
+
+                    b.HasIndex("IsEnabled", "NextRunAt");
+
+                    b.HasIndex("SourceClusterId", "TargetClusterId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("RestoreDrillEnvironmentProfiles");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RestoreDrillResource", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("DeleteConfirmed")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("IdempotencyToken")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("OwnershipToken")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ProviderResourceId")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ResourceType")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("RestoreDrillRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SafeErrorCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IdempotencyToken")
+                        .IsUnique();
+
+                    b.HasIndex("RestoreDrillRunId", "ResourceType", "ProviderResourceId")
+                        .IsUnique();
+
+                    b.ToTable("RestoreDrillResources");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RestoreDrillRun", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1059,7 +2849,174 @@ namespace CitusManager.Data.Migrations
                     b.Property<Guid>("BackupRunId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CleanupAdapter")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("CleanupConfigurationProfileId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CleanupEvidenceJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CleanupEvidenceSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CleanupRequestJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CleanupRequestSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("CleanupStatus")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CurrentPhase")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Engine")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EnginePlanJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("EnginePlanSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("EngineResultJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("EngineResultSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("HeartbeatAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LeaseOwner")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ManifestSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("MutationStarted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("PendingCancellation")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("PendingFailureCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ProfileVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("RecoveryPointId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReportJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReportSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("RestoreRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SafeErrorCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset>("ScheduledFor")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SourceClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TargetClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TopologyFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("ValidationPassed")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RestoreRunId");
+
+                    b.HasIndex("ProfileId", "ScheduledFor")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "LeaseExpiresAt");
+
+                    b.ToTable("RestoreDrillRuns");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RestoreRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AllNodesReachedTarget")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("BackupRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ConfirmationChallengeExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ConfirmationChallengeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("ConfirmationChallengeUsedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ConfirmationHash")
@@ -1072,8 +3029,23 @@ namespace CitusManager.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<bool>("DestructiveActionAcknowledged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("DiagnosticTail")
                         .HasColumnType("text");
+
+                    b.Property<int>("Engine")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("GlobalsConflictPolicy")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<DateTimeOffset?>("HeartbeatAt")
                         .HasColumnType("timestamp with time zone");
@@ -1084,14 +3056,29 @@ namespace CitusManager.Data.Migrations
                     b.Property<bool>("MaintenanceAcknowledged")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("NetworkIsolationAcknowledged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<int>("ParallelJobs")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("PlanRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PlanScopeKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
 
                     b.Property<long>("ProcessedBytes")
                         .HasColumnType("bigint");
 
                     b.Property<string>("ProtectedTargetConnectionJson")
                         .HasColumnType("text");
+
+                    b.Property<Guid?>("RecoveryPointId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("RecoveryResolutionNote")
                         .HasMaxLength(2000)
@@ -1105,6 +3092,18 @@ namespace CitusManager.Data.Migrations
 
                     b.Property<Guid>("RequestedBy")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("RestoreGlobals")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("RestorePlanHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("RestorePlanJson")
+                        .HasColumnType("text");
 
                     b.Property<string>("SafeError")
                         .HasColumnType("text");
@@ -1128,11 +3127,61 @@ namespace CitusManager.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("TrafficReleaseBindingHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("TrafficReleaseChallengeActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("TrafficReleaseChallengeExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TrafficReleaseChallengeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("TrafficReleaseChallengeUsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("TrafficReleaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TrafficReleaseIntentJson")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("TrafficReleaseRecoveryRequired")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<int>("TrafficReleaseVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<bool>("TrafficReleased")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTimeOffset?>("TrafficReleasedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PlanRequestId")
+                        .IsUnique();
+
+                    b.HasIndex("PlanScopeKey")
+                        .IsUnique();
+
+                    b.HasIndex("RecoveryPointId");
 
                     b.HasIndex("SourceClusterId");
 
@@ -1143,6 +3192,98 @@ namespace CitusManager.Data.Migrations
                     b.HasIndex("TargetIdentityHash", "Status");
 
                     b.ToTable("RestoreRuns");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RestoreRunNode", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("CitusGroupId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CurrentPhase")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ExpectedSystemIdentifier")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("ExpectedTimelineId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("ProcessedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Promoted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("RecoveryTargetReached")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("RestoreRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SafeError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("SourceBackupSetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid>("TargetAgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TargetHost")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("TargetInstanceId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("TargetPort")
+                        .HasColumnType("integer");
+
+                    b.Property<long?>("TotalBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ValidationStatus")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceBackupSetId");
+
+                    b.HasIndex("RestoreRunId", "CitusGroupId")
+                        .IsUnique();
+
+                    b.HasIndex("RestoreRunId", "Status");
+
+                    b.HasIndex("TargetAgentId", "Status");
+
+                    b.ToTable("RestoreRunNodes");
                 });
 
             modelBuilder.Entity("CitusManager.Domain.RestoreRunStep", b =>
@@ -1196,6 +3337,311 @@ namespace CitusManager.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("RestoreRunSteps");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.SnapshotBlockEmergencyChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ConfirmationHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("StatusHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClusterId", "ExpiresAt");
+
+                    b.ToTable("SnapshotBlockEmergencyChallenges");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.SnapshotBlockOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("BlockStartTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("DeadlineAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("HeartbeatAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("InputHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("NodeCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("OwnerInstanceId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("Phase")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RequestorPid")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SafeError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("TimeoutMilliseconds")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("WorkerPid")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClusterId", "Phase");
+
+                    b.HasIndex("ClusterId", "RunId")
+                        .IsUnique();
+
+                    b.ToTable("SnapshotBlockOperations");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.SnapshotCreateAttempt", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AcknowledgementJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("CitusGroupId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("CitusNodeId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ConsistencyGroupId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset?>("CreateAttemptFencedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("InputHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ObservationJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Phase")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("PreparedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PreparedJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequestToken")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("SafeError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("SnapshotOrchestrationRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestToken")
+                        .IsUnique();
+
+                    b.HasIndex("SnapshotOrchestrationRunId", "CitusGroupId")
+                        .IsUnique();
+
+                    b.ToTable("SnapshotCreateAttempts");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.SnapshotOrchestrationRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BackupRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClusterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("HeartbeatAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ManifestPath")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("ManifestSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Phase")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PlanInputHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PlanJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("ProviderProfileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SafeError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TopologyFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BackupRunId")
+                        .IsUnique();
+
+                    b.HasIndex("ClusterId", "Phase");
+
+                    b.ToTable("SnapshotOrchestrationRuns");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.SnapshotProviderProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ConfigurationProfileId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("SnapshotProviderProfiles");
                 });
 
             modelBuilder.Entity("CitusManager.Domain.StorageProfile", b =>
@@ -1440,6 +3886,97 @@ namespace CitusManager.Data.Migrations
                     b.Navigation("Cluster");
                 });
 
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentCertificate", b =>
+                {
+                    b.HasOne("CitusManager.Domain.BackupAgentRegistration", "Agent")
+                        .WithMany("Certificates")
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Agent");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentHeartbeat", b =>
+                {
+                    b.HasOne("CitusManager.Domain.BackupAgentRegistration", "Agent")
+                        .WithMany("Heartbeats")
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Agent");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentInstance", b =>
+                {
+                    b.HasOne("CitusManager.Domain.BackupAgentRegistration", "Agent")
+                        .WithMany("Instances")
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Agent");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentJob", b =>
+                {
+                    b.HasOne("CitusManager.Domain.BackupAgentRegistration", "Agent")
+                        .WithMany("Jobs")
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CitusManager.Domain.BackupAgentInstance", "AgentInstance")
+                        .WithMany()
+                        .HasForeignKey("AgentInstanceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Agent");
+
+                    b.Navigation("AgentInstance");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentJobAttempt", b =>
+                {
+                    b.HasOne("CitusManager.Domain.BackupAgentJob", "Job")
+                        .WithMany("Attempts")
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Job");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentRequestNonce", b =>
+                {
+                    b.HasOne("CitusManager.Domain.BackupAgentRegistration", "Agent")
+                        .WithMany("RequestNonces")
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Agent");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupArtifact", b =>
+                {
+                    b.HasOne("CitusManager.Domain.BackupRun", "BackupRun")
+                        .WithMany("Artifacts")
+                        .HasForeignKey("BackupRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CitusManager.Domain.BackupRunNode", "BackupRunNode")
+                        .WithMany()
+                        .HasForeignKey("BackupRunNodeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("BackupRun");
+
+                    b.Navigation("BackupRunNode");
+                });
+
             modelBuilder.Entity("CitusManager.Domain.BackupDestinationCopy", b =>
                 {
                     b.HasOne("CitusManager.Domain.BackupRun", "BackupRun")
@@ -1472,6 +4009,11 @@ namespace CitusManager.Data.Migrations
                         .HasForeignKey("PolicyId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("CitusManager.Domain.ClusterRecoveryPoint", null)
+                        .WithMany()
+                        .HasForeignKey("RecoveryPointId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("CitusManager.Domain.BackupRun", "RetriedFromRun")
                         .WithMany()
                         .HasForeignKey("RetriedFromRunId")
@@ -1482,6 +4024,22 @@ namespace CitusManager.Data.Migrations
                     b.Navigation("Policy");
 
                     b.Navigation("RetriedFromRun");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupRunNode", b =>
+                {
+                    b.HasOne("CitusManager.Domain.BackupAgentRegistration", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("CitusManager.Domain.BackupRun", "BackupRun")
+                        .WithMany("Nodes")
+                        .HasForeignKey("BackupRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BackupRun");
                 });
 
             modelBuilder.Entity("CitusManager.Domain.BackupRunStep", b =>
@@ -1541,12 +4099,26 @@ namespace CitusManager.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("CitusManager.Domain.PhysicalRepositoryProfile", "PhysicalRepositoryProfile")
+                        .WithMany("Policies")
+                        .HasForeignKey("PhysicalRepositoryProfileId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CitusManager.Domain.SnapshotProviderProfile", "SnapshotProviderProfile")
+                        .WithMany("Policies")
+                        .HasForeignKey("SnapshotProviderProfileId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("CitusManager.Domain.BackupTemplate", "SourceTemplate")
                         .WithMany()
                         .HasForeignKey("SourceTemplateId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Cluster");
+
+                    b.Navigation("PhysicalRepositoryProfile");
+
+                    b.Navigation("SnapshotProviderProfile");
 
                     b.Navigation("SourceTemplate");
                 });
@@ -1611,6 +4183,43 @@ namespace CitusManager.Data.Migrations
                     b.Navigation("Cluster");
                 });
 
+            modelBuilder.Entity("CitusManager.Domain.ClusterRecoveryPoint", b =>
+                {
+                    b.HasOne("CitusManager.Domain.BackupRun", "BackupRun")
+                        .WithMany()
+                        .HasForeignKey("BackupRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CitusManager.Domain.ClusterProfile", "Cluster")
+                        .WithMany()
+                        .HasForeignKey("ClusterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("BackupRun");
+
+                    b.Navigation("Cluster");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.ClusterRecoveryPointNode", b =>
+                {
+                    b.HasOne("CitusManager.Domain.NodeBackupSet", "NodeBackupSet")
+                        .WithMany("RecoveryPointNodes")
+                        .HasForeignKey("NodeBackupSetId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CitusManager.Domain.ClusterRecoveryPoint", "RecoveryPoint")
+                        .WithMany("Nodes")
+                        .HasForeignKey("RecoveryPointId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("NodeBackupSet");
+
+                    b.Navigation("RecoveryPoint");
+                });
+
             modelBuilder.Entity("CitusManager.Domain.MetricSample", b =>
                 {
                     b.HasOne("CitusManager.Domain.ClusterProfile", "Cluster")
@@ -1620,6 +4229,28 @@ namespace CitusManager.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Cluster");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.NodeBackupSet", b =>
+                {
+                    b.HasOne("CitusManager.Domain.ClusterProfile", "Cluster")
+                        .WithMany()
+                        .HasForeignKey("ClusterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Cluster");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.NodeBackupSetReconciliationObservation", b =>
+                {
+                    b.HasOne("CitusManager.Domain.NodeBackupSet", "NodeBackupSet")
+                        .WithMany("ReconciliationObservations")
+                        .HasForeignKey("NodeBackupSetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("NodeBackupSet");
                 });
 
             modelBuilder.Entity("CitusManager.Domain.NotificationDelivery", b =>
@@ -1670,6 +4301,87 @@ namespace CitusManager.Data.Migrations
                     b.Navigation("Operation");
                 });
 
+            modelBuilder.Entity("CitusManager.Domain.RecoveryPointProtection", b =>
+                {
+                    b.HasOne("CitusManager.Domain.ClusterRecoveryPoint", null)
+                        .WithMany()
+                        .HasForeignKey("RecoveryPointId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RecoveryRetentionPlan", b =>
+                {
+                    b.HasOne("CitusManager.Domain.RecoveryRetentionPolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RecoveryRetentionPolicy", b =>
+                {
+                    b.HasOne("CitusManager.Domain.ClusterProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ClusterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CitusManager.Domain.PhysicalRepositoryProfile", null)
+                        .WithMany()
+                        .HasForeignKey("RepositoryProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RestoreDrillEnvironmentProfile", b =>
+                {
+                    b.HasOne("CitusManager.Domain.ClusterProfile", "SourceCluster")
+                        .WithMany()
+                        .HasForeignKey("SourceClusterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CitusManager.Domain.ClusterProfile", "TargetCluster")
+                        .WithMany()
+                        .HasForeignKey("TargetClusterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("SourceCluster");
+
+                    b.Navigation("TargetCluster");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RestoreDrillResource", b =>
+                {
+                    b.HasOne("CitusManager.Domain.RestoreDrillRun", "RestoreDrillRun")
+                        .WithMany("Resources")
+                        .HasForeignKey("RestoreDrillRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RestoreDrillRun");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RestoreDrillRun", b =>
+                {
+                    b.HasOne("CitusManager.Domain.RestoreDrillEnvironmentProfile", "Profile")
+                        .WithMany("Runs")
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CitusManager.Domain.RestoreRun", "RestoreRun")
+                        .WithMany()
+                        .HasForeignKey("RestoreRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Profile");
+
+                    b.Navigation("RestoreRun");
+                });
+
             modelBuilder.Entity("CitusManager.Domain.RestoreRun", b =>
                 {
                     b.HasOne("CitusManager.Domain.BackupRun", "BackupRun")
@@ -1677,6 +4389,11 @@ namespace CitusManager.Data.Migrations
                         .HasForeignKey("BackupRunId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("CitusManager.Domain.ClusterRecoveryPoint", null)
+                        .WithMany()
+                        .HasForeignKey("RecoveryPointId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("CitusManager.Domain.ClusterProfile", "SourceCluster")
                         .WithMany()
@@ -1696,6 +4413,33 @@ namespace CitusManager.Data.Migrations
                     b.Navigation("TargetCluster");
                 });
 
+            modelBuilder.Entity("CitusManager.Domain.RestoreRunNode", b =>
+                {
+                    b.HasOne("CitusManager.Domain.RestoreRun", "RestoreRun")
+                        .WithMany("Nodes")
+                        .HasForeignKey("RestoreRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CitusManager.Domain.NodeBackupSet", "SourceBackupSet")
+                        .WithMany()
+                        .HasForeignKey("SourceBackupSetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CitusManager.Domain.BackupAgentRegistration", "TargetAgent")
+                        .WithMany()
+                        .HasForeignKey("TargetAgentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("RestoreRun");
+
+                    b.Navigation("SourceBackupSet");
+
+                    b.Navigation("TargetAgent");
+                });
+
             modelBuilder.Entity("CitusManager.Domain.RestoreRunStep", b =>
                 {
                     b.HasOne("CitusManager.Domain.RestoreRun", "RestoreRun")
@@ -1705,6 +4449,47 @@ namespace CitusManager.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("RestoreRun");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.SnapshotBlockOperation", b =>
+                {
+                    b.HasOne("CitusManager.Domain.ClusterProfile", "Cluster")
+                        .WithMany()
+                        .HasForeignKey("ClusterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Cluster");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.SnapshotCreateAttempt", b =>
+                {
+                    b.HasOne("CitusManager.Domain.SnapshotOrchestrationRun", "SnapshotOrchestrationRun")
+                        .WithMany("Attempts")
+                        .HasForeignKey("SnapshotOrchestrationRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("SnapshotOrchestrationRun");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.SnapshotOrchestrationRun", b =>
+                {
+                    b.HasOne("CitusManager.Domain.BackupRun", "BackupRun")
+                        .WithOne()
+                        .HasForeignKey("CitusManager.Domain.SnapshotOrchestrationRun", "BackupRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CitusManager.Domain.ClusterProfile", "Cluster")
+                        .WithMany()
+                        .HasForeignKey("ClusterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("BackupRun");
+
+                    b.Navigation("Cluster");
                 });
 
             modelBuilder.Entity("CitusManager.Domain.StorageProfileVersion", b =>
@@ -1769,9 +4554,31 @@ namespace CitusManager.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentJob", b =>
+                {
+                    b.Navigation("Attempts");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.BackupAgentRegistration", b =>
+                {
+                    b.Navigation("Certificates");
+
+                    b.Navigation("Heartbeats");
+
+                    b.Navigation("Instances");
+
+                    b.Navigation("Jobs");
+
+                    b.Navigation("RequestNonces");
+                });
+
             modelBuilder.Entity("CitusManager.Domain.BackupRun", b =>
                 {
+                    b.Navigation("Artifacts");
+
                     b.Navigation("DestinationCopies");
+
+                    b.Navigation("Nodes");
 
                     b.Navigation("NotificationDeliveries");
 
@@ -1799,16 +4606,55 @@ namespace CitusManager.Data.Migrations
                     b.Navigation("Steps");
                 });
 
+            modelBuilder.Entity("CitusManager.Domain.ClusterRecoveryPoint", b =>
+                {
+                    b.Navigation("Nodes");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.NodeBackupSet", b =>
+                {
+                    b.Navigation("ReconciliationObservations");
+
+                    b.Navigation("RecoveryPointNodes");
+                });
+
             modelBuilder.Entity("CitusManager.Domain.NotificationProfile", b =>
                 {
                     b.Navigation("Versions");
                 });
 
+            modelBuilder.Entity("CitusManager.Domain.PhysicalRepositoryProfile", b =>
+                {
+                    b.Navigation("Policies");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RestoreDrillEnvironmentProfile", b =>
+                {
+                    b.Navigation("Runs");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.RestoreDrillRun", b =>
+                {
+                    b.Navigation("Resources");
+                });
+
             modelBuilder.Entity("CitusManager.Domain.RestoreRun", b =>
                 {
+                    b.Navigation("Nodes");
+
                     b.Navigation("NotificationDeliveries");
 
                     b.Navigation("Steps");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.SnapshotOrchestrationRun", b =>
+                {
+                    b.Navigation("Attempts");
+                });
+
+            modelBuilder.Entity("CitusManager.Domain.SnapshotProviderProfile", b =>
+                {
+                    b.Navigation("Policies");
                 });
 
             modelBuilder.Entity("CitusManager.Domain.StorageProfile", b =>

@@ -114,6 +114,117 @@
     updateSchedule(form);
   });
 
+  const artifactPolicyForm = document.getElementById("backup-policy");
+  const artifactMode = artifactPolicyForm?.querySelector('[name="logicalArtifactMode"]');
+  const dumpJobs = artifactPolicyForm?.querySelector('[name="logicalDumpJobs"]');
+  const policyEncryption = artifactPolicyForm?.querySelector('[name="encryptionEnabled"]');
+  const includeGlobals = artifactPolicyForm?.querySelector('[name="includeGlobals"]');
+  const includeRolePasswords = artifactPolicyForm?.querySelector('[name="includeRolePasswords"]');
+  const backupEngine = artifactPolicyForm?.querySelector('[name="engine"]');
+  const automaticBackup = artifactPolicyForm?.querySelector('[name="enabled"]');
+  const physicalRepository = artifactPolicyForm?.querySelector('[name="physicalRepositoryProfileId"]');
+  const engineState = artifactPolicyForm?.querySelector("[data-engine-state]");
+  const activateEngine = artifactPolicyForm?.querySelector("[data-engine-activate]");
+  const syncArtifactMode = () => {
+    if (!artifactMode || !dumpJobs) return;
+    const custom = artifactMode.value === "CustomStream";
+    if (custom) dumpJobs.value = "1";
+    dumpJobs.readOnly = custom;
+    policyEncryption?.setCustomValidity(!custom && policyEncryption.checked ? message("directoryEncryptionUnsupported") : "");
+    includeRolePasswords?.setCustomValidity(includeRolePasswords.checked && !includeGlobals?.checked ? message("rolePasswordsRequireGlobals") : "");
+  };
+
+  const recoverySection = document.querySelector("[data-recovery-points]");
+  const loadRecoveryPoints = async () => {
+    if (!recoverySection) return;
+    const empty = recoverySection.querySelector("[data-recovery-points-empty]");
+    const list = recoverySection.querySelector("[data-recovery-points-list]");
+    try {
+      const response = await fetch(recoverySection.dataset.url, { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) throw new Error(await problem(response));
+      const body = await response.json();
+      const points = Array.isArray(body.recoveryPoints) ? body.recoveryPoints : [];
+      if (!points.length) { if (empty) empty.textContent = message("recoveryPointsEmpty"); return; }
+      if (empty) empty.classList.add("hidden");
+      list?.classList.remove("hidden");
+      list?.replaceChildren(...points.map(point => {
+        const card = document.createElement("article"); card.className = "panel physical-health-card";
+        const head = document.createElement("div");
+        const status = document.createElement("span");
+        status.className = `status-pill ${["RecoverySetValidated", "RestoreDrillPassed"].includes(point.status) ? "success" : "danger"}`;
+        status.textContent = point.status;
+        const name = document.createElement("strong"); name.textContent = point.name;
+        head.append(status, name);
+        const coverage = document.createElement("small");
+        coverage.textContent = message("recoveryPointsCoverage", point.coveredGroupCount, point.mandatoryGroupCount,
+          Math.round(Number(point.ageSeconds) || 0), Math.round(Number(point.rpoSeconds) || 0));
+        const nodes = document.createElement("small");
+        nodes.textContent = (point.nodes || []).map(node => message("recoveryPointsNode", node.citusGroupId,
+          node.backupSetId, node.walCoverageSegment)).join(" · ");
+        const reconciliation = document.createElement("small");
+        reconciliation.textContent = point.reconciliationDegraded || point.reconciliationReason
+          ? `${point.reconciliationDegraded ? "Degraded" : point.status}: ${point.reconciliationReason || "dependency validation pending"}`
+          : point.lastReconciledAt ? `Last validated: ${new Date(point.lastReconciledAt).toLocaleString()}` : "Validation pending";
+        if (point.reconciliationDegraded || ["Invalid", "Expired"].includes(point.status)) reconciliation.className = "backup-error";
+        card.append(head, coverage, nodes, reconciliation); return card;
+      }));
+    } catch (error) { if (empty) { empty.textContent = error.message; empty.classList.add("backup-error"); } }
+  };
+  loadRecoveryPoints();
+  artifactMode?.addEventListener("change", syncArtifactMode);
+  policyEncryption?.addEventListener("change", syncArtifactMode);
+  includeGlobals?.addEventListener("change", syncArtifactMode);
+  includeRolePasswords?.addEventListener("change", syncArtifactMode);
+  const syncBackupEngine = () => {
+    const physical = backupEngine?.value === "PhysicalPitr";
+    const selected = backupEngine?.selectedOptions[0];
+    const effective = selected?.dataset.effective === "true";
+    const staged = backupEngine?.value === backupEngine?.dataset.persistedEngine;
+    artifactPolicyForm?.querySelectorAll("[data-logical-policy]").forEach(node => node.classList.toggle("hidden", physical));
+    artifactPolicyForm?.querySelectorAll("[data-physical-policy]").forEach(node => node.classList.toggle("hidden", !physical));
+    if (physicalRepository) {
+      physicalRepository.required = physical;
+      physicalRepository.setCustomValidity(physical && !physicalRepository.value ? message("physicalRepositoryRequired") : "");
+    }
+    automaticBackup?.setCustomValidity(!effective && automaticBackup.checked ? message("engineActivationRequired") : "");
+    if (engineState) engineState.textContent = effective ? message("engineReady")
+      : staged ? message("engineActivateHelp") : message("engineStageHelp");
+    activateEngine?.classList.toggle("hidden", effective || !staged || backupEngine?.value === "LogicalPortable");
+  };
+  backupEngine?.addEventListener("change", syncBackupEngine);
+  automaticBackup?.addEventListener("change", syncBackupEngine);
+  physicalRepository?.addEventListener("change", syncBackupEngine);
+  syncArtifactMode();
+  syncBackupEngine();
+
+  const preflightAndActivate = async (feature, clusterId = null) => {
+    const base = `/api/admin/recovery-features/${encodeURIComponent(feature)}`;
+    const scope = clusterId ? `?clusterId=${encodeURIComponent(clusterId)}` : "";
+    const proof = await request(`${base}/preflight${scope}`, "POST");
+    await request(`${base}/activate${scope}`, "POST", {
+      proofHash: proof.proofHash,
+      proofVersion: proof.proofVersion
+    });
+  };
+
+  activateEngine?.addEventListener("click", async () => {
+    const feature = backupEngine?.value;
+    const clusterId = activateEngine.dataset.clusterId;
+    if (!feature || !clusterId) return;
+    setBusy(activateEngine, true, message("engineActivating"));
+    try {
+      const selected = backupEngine.selectedOptions[0];
+      if (selected?.dataset.requiresAgents === "true" && backupEngine.dataset.agentsEffective !== "true")
+        await preflightAndActivate("Agents");
+      if (selected?.dataset.engineEffective !== "true")
+        await preflightAndActivate(feature, clusterId);
+      window.location.reload();
+    } catch (error) {
+      showFeedback(error.message, true);
+      setBusy(activateEngine, false);
+    }
+  });
+
   document.getElementById("backup-policy")?.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -121,14 +232,26 @@
     const submit = form.querySelector("button[type=submit]");
     const data = new FormData(form);
     const body = {
-      enabled: data.has("enabled"), templateId: data.get("templateId") || null,
+      enabled: data.has("enabled"), templateId: data.get("templateId") || null, version: Number(data.get("version") || 0),
       interval: Number(data.get("interval")), unit: data.get("unit"), minute: Number(data.get("minute") || 0),
       hour: Number(data.get("hour") || 0), dayOfWeek: data.get("unit") === "Week" ? Number(data.get("dayOfWeek")) : null,
       dayOfMonth: data.get("unit") === "Month" ? Number(data.get("dayOfMonth")) : null, timeZone: data.get("timeZone"),
       retryCount: Number(data.get("retryCount")), retentionDays: Number(data.get("retentionDays")),
       retentionMinimum: Number(data.get("retentionMinimum")), retentionMaximum: Number(data.get("retentionMaximum")),
-      encryptionEnabled: data.has("encryptionEnabled"), storageProfileIds: data.getAll("storageProfileIds"),
-      notificationProfileIds: data.getAll("notificationProfileIds")
+      encryptionEnabled: data.has("encryptionEnabled"),
+      logicalArtifactMode: data.get("logicalArtifactMode"), logicalConsistencyMode: data.get("logicalConsistencyMode"), logicalDumpJobs: Number(data.get("logicalDumpJobs")),
+      logicalRestoreJobs: Number(data.get("logicalRestoreJobs")), storageProfileIds: data.getAll("storageProfileIds"),
+      notificationProfileIds: data.getAll("notificationProfileIds"), includeGlobals: data.has("includeGlobals"),
+      includeRolePasswords: data.has("includeRolePasswords"), engine: data.get("engine"),
+      physicalRepositoryProfileId: data.get("physicalRepositoryProfileId") || null,
+      scheduledPhysicalBackupType: data.get("scheduledPhysicalBackupType") || "Full",
+      sourcePreference: data.get("sourcePreference") || "PrimaryOnly",
+      maxConcurrentNodeBackups: Number(data.get("maxConcurrentNodeBackups") || 2),
+      maxConcurrentNodeBackupsPerHost: Number(data.get("maxConcurrentNodeBackupsPerHost") || 1),
+      perNodeProcessMax: data.get("perNodeProcessMax") ? Number(data.get("perNodeProcessMax")) : null,
+      perNodeBandwidthLimitBytesPerSecond: data.get("perNodeBandwidthLimitBytesPerSecond") ? Number(data.get("perNodeBandwidthLimitBytesPerSecond")) : null,
+      walArchiveWaitSeconds: Number(data.get("walArchiveWaitSeconds") || 300),
+      recoveryPointIntervalMinutes: Number(data.get("recoveryPointIntervalMinutes") || 60)
     };
     if (!body.encryptionEnabled && !window.confirm(message("confirmUnencrypted"))) return;
     setBusy(submit, true, message("saving"));
@@ -142,6 +265,23 @@
     setBusy(backupNow, true, message("queueing"));
     try { await request(backupNow.dataset.url, "POST"); window.location.reload(); }
     catch (error) { showFeedback(error.message, true); setBusy(backupNow, false); }
+  });
+
+  const physicalBackupForm = document.getElementById("physical-backup-form");
+  physicalBackupForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!physicalBackupForm.reportValidity()) return;
+    const data = new FormData(physicalBackupForm);
+    const submit = physicalBackupForm.querySelector('button[type="submit"]');
+    setBusy(submit, true, message("queueingPhysical"));
+    try {
+      await request(physicalBackupForm.dataset.url, "POST", {
+        physicalBackupType: data.get("physicalBackupType"),
+        expectedPolicyVersion: Number(data.get("expectedPolicyVersion"))
+      });
+      physicalBackupForm.closest("dialog")?.close();
+      window.location.reload();
+    } catch (error) { showFeedback(error.message, true); setBusy(submit, false); }
   });
 
   document.querySelectorAll("[data-profile-form]").forEach(form => form.addEventListener("submit", async event => {
@@ -286,8 +426,13 @@
     document.querySelector("[data-external-target]")?.classList.toggle("hidden", !external);
     document.querySelector("[data-same-target-panel]")?.classList.toggle("hidden", !same);
     document.querySelectorAll("[data-external-target] input,[data-external-target] select").forEach(input => input.required = external && ["host", "port", "database"].includes(input.name));
+    const restoreGlobals = restoreForm?.elements.namedItem("restoreGlobals");
+    if (restoreGlobals) { restoreGlobals.disabled = same; if (same) restoreGlobals.checked = false; }
+    const conflict = restoreForm?.elements.namedItem("globalsConflictPolicy");
+    if (conflict) conflict.disabled = same || !restoreGlobals?.checked;
   };
   targetKind?.addEventListener("change", syncRestoreTarget);
+  restoreForm?.elements.namedItem("restoreGlobals")?.addEventListener("change", syncRestoreTarget);
   document.querySelectorAll("[data-dialog-open]").forEach(button => button.addEventListener("click", () => {
     const dialog = document.getElementById(button.dataset.dialogOpen);
     if (!dialog) return;
@@ -329,6 +474,66 @@
     } catch (error) { showFeedback(error.message, true); setBusy(submit, false); }
   });
 
+  const physicalRepositoryForm = document.getElementById("physical-repository-form");
+  const physicalRepositoryData = id => {
+    const node = document.querySelector(`[data-physical-repository="${CSS.escape(id)}"]`);
+    if (!node) return null;
+    try { return JSON.parse(node.dataset.profile); } catch { return null; }
+  };
+  const physicalValue = (profile, name) => profile?.[name] ?? profile?.[name[0].toUpperCase() + name.slice(1)];
+  const physicalManagementMode = value => ({ 0: "ExternalRetention", 1: "ManagerControlled" })[value] ?? value;
+  const resetPhysicalRepositoryForm = () => {
+    if (!physicalRepositoryForm) return;
+    physicalRepositoryForm.reset();
+    physicalRepositoryForm.elements.id.value = "";
+    physicalRepositoryForm.elements.version.value = "0";
+    physicalRepositoryForm.elements.provider.value = "PgBackRest";
+    physicalRepositoryForm.elements.stanzaNamingRule.value = "citus-{clusterId}-{role}-{groupId}";
+    physicalRepositoryForm.elements.requiredEncryption.checked = true;
+  };
+  document.querySelectorAll("[data-physical-repository-edit]").forEach(button => button.addEventListener("click", () => {
+    const profile = physicalRepositoryData(button.dataset.physicalRepositoryEdit);
+    if (!physicalRepositoryForm || !profile) return;
+    for (const field of ["id", "name", "provider", "repositoryId", "stanzaNamingRule", "managementMode", "minimumProviderVersion", "version"]) {
+      const value = physicalValue(profile, field);
+      physicalRepositoryForm.elements[field].value = field === "managementMode"
+        ? physicalManagementMode(value) ?? ""
+        : value ?? "";
+    }
+    physicalRepositoryForm.elements.requiredEncryption.checked = Boolean(physicalValue(profile, "requiredEncryption"));
+    physicalRepositoryForm.elements.isEnabled.checked = Boolean(physicalValue(profile, "isEnabled"));
+    physicalRepositoryForm.elements.name.focus();
+  }));
+  document.querySelector("[data-physical-repository-new]")?.addEventListener("click", () => {
+    resetPhysicalRepositoryForm();
+    physicalRepositoryForm?.elements.name.focus();
+  });
+  physicalRepositoryForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!physicalRepositoryForm.reportValidity()) return;
+    const data = new FormData(physicalRepositoryForm);
+    const id = data.get("id");
+    const body = {
+      name: data.get("name"), provider: "PgBackRest", repositoryId: data.get("repositoryId"),
+      stanzaNamingRule: data.get("stanzaNamingRule"), managementMode: data.get("managementMode"),
+      minimumProviderVersion: data.get("minimumProviderVersion") || null,
+      requiredEncryption: data.has("requiredEncryption"), isEnabled: data.has("isEnabled"),
+      version: Number(data.get("version") || 0)
+    };
+    const submit = physicalRepositoryForm.querySelector('button[type="submit"]');
+    setBusy(submit, true, message("saving"));
+    try { await request(`${physicalRepositoryForm.dataset.url}${id ? `/${id}` : ""}`, id ? "PUT" : "POST", body); window.location.reload(); }
+    catch (error) { showFeedback(error.message, true); setBusy(submit, false); }
+  });
+  document.querySelectorAll("[data-physical-repository-delete]").forEach(button => button.addEventListener("click", async () => {
+    const profile = physicalRepositoryData(button.dataset.physicalRepositoryDelete);
+    const name = physicalValue(profile, "name") || "";
+    if (!window.confirm(message("confirmDeletePhysicalRepository", name))) return;
+    setBusy(button, true, message("deleting"));
+    try { await request(button.dataset.url, "DELETE"); window.location.reload(); }
+    catch (error) { showFeedback(error.message, true); setBusy(button, false); }
+  }));
+
   document.addEventListener("click", async event => {
     const button = event.target.closest("[data-backup-action]");
     if (!button) return;
@@ -353,6 +558,19 @@
     } catch (error) { showFeedback(error.message, true); setBusy(button, false); }
   });
 
+  document.querySelectorAll("[data-traffic-release]").forEach(button => button.addEventListener("click", async () => {
+    if (!window.confirm("Prepare an explicit traffic release challenge for this isolated target?")) return;
+    setBusy(button, true, "Preparing");
+    try {
+      const base = `/api/clusters/${button.dataset.targetClusterId}/physical-restore-runs/${button.dataset.restoreId}/traffic-release`;
+      const prepared = await request(`${base}/prepare`, "POST", { mode: "Adapter" });
+      const typed = window.prompt(`Type exactly to release traffic:\n${prepared.confirmationPhrase}`);
+      if (typed !== prepared.confirmationPhrase) { showFeedback("Traffic release confirmation did not match.", true); setBusy(button, false); return; }
+      await request(`${base}/confirm`, "POST", { challenge: prepared.challenge, mode: "Adapter", manualConfirmation: typed });
+      window.location.reload();
+    } catch (error) { showFeedback(error.message, true); setBusy(button, false); }
+  }));
+
   restoreForm?.addEventListener("submit", async event => {
     event.preventDefault();
     if (!restoreForm.reportValidity()) return;
@@ -367,7 +585,8 @@
       host: targetKind.value === "external" ? data.get("host") : null, port: targetKind.value === "external" ? Number(data.get("port")) : null,
       database: targetKind.value === "external" ? data.get("database") : null, username: targetKind.value === "external" ? data.get("username") : null,
       password: targetKind.value === "external" ? data.get("password") : null, sslMode: targetKind.value === "external" ? data.get("sslMode") : null,
-      maintenanceAcknowledged: data.has("maintenanceAcknowledged"), typedConfirmation: data.get("typedConfirmation") || null
+      maintenanceAcknowledged: data.has("maintenanceAcknowledged"), typedConfirmation: data.get("typedConfirmation") || null,
+      restoreGlobals: data.has("restoreGlobals"), globalsConflictPolicy: data.get("globalsConflictPolicy") || "SkipGlobals"
     };
     const submit = restoreForm.querySelector("button[type=submit]");
     setBusy(submit, true, message("validating"));
@@ -383,6 +602,35 @@
       const status = row.querySelector('[data-field="status"]');
       if (status) { status.textContent = localizedStatus(progress.status); status.dataset.status = progress.status; status.className = `status-pill ${statusClass(progress.status)}`; }
       updateText(row, "phase", localizedPhase(progress.phase));
+      if (progress.engine === "PhysicalPitr") {
+        const nodes = progress.physicalNodes || [];
+        const completed = nodes.filter(node => node.status === "Succeeded").length;
+        updateText(row, "physical-progress", message("physicalGroups", completed, nodes.length));
+        const container = row.querySelector('[data-field="physical-nodes"]');
+        if (container) {
+          container.textContent = "";
+          nodes.slice(0, 5).forEach(node => {
+            const item = document.createElement("span");
+            const dot = document.createElement("i");
+            dot.className = `status-dot ${node.status === "Succeeded" ? "ok" : node.status === "Failed" ? "bad" : ""}`;
+            dot.setAttribute("aria-hidden", "true");
+            item.append(dot, document.createTextNode(message("physicalGroup", node.citusGroupId)));
+            const detail = document.createElement("small");
+            detail.textContent = `${localizedStatus(node.status)} · ${node.sourceRole} · ${message("attempt", node.attempt)}`;
+            item.append(detail);
+            container.append(item);
+          });
+          if (nodes.length > 5) {
+            const more = document.createElement("small");
+            more.textContent = message("physicalMoreGroups", nodes.length - 5);
+            container.append(more);
+          }
+        }
+      }
+      if (progress.engine === "CoordinatedSnapshot") {
+        updateText(row, "snapshot-progress", message("physicalGroups", progress.completedMandatoryGroupCount || 0, progress.mandatoryGroupCount || 0));
+        updateText(row, "snapshot-coverage", `${progress.snapshotCoveragePercent || 0}%`);
+      }
       updateText(row, "bytes", formatBytes(progress.bytesProcessed));
       updateText(row, "estimate", progress.sourceBytesEstimate == null ? message("rawEstimateUnavailable") : message("rawEstimate", formatBytes(progress.sourceBytesEstimate)));
       updateText(row, "artifact", progress.artifactBytes == null ? message("archivePending") : message("archive", formatBytes(progress.artifactBytes)));

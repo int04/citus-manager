@@ -20,12 +20,22 @@
         <PackageReference Include="pgsqlparser" Version="1.0.0" />
         <PackageReference Include="CsvHelper" Version="33.1.0" />
         <PackageReference Include="AWSSDK.S3" Version="4.0.102.1" />
+        <PackageReference Include="AWSSDK.EC2" Version="4.0.90" />
     </ItemGroup>
 
     <ItemGroup>
         <Compile Remove="CitusManager.Tests\**\*.cs" />
+        <Compile Remove="CitusManager.Agent\**\*.cs" />
+        <Compile Remove=".codex-build*\**\*.cs" />
+        <Compile Remove=".codex-*\**\*.cs" />
         <Content Remove="CitusManager.Tests\**\*" />
+        <Content Remove="CitusManager.Agent\**\*" />
+        <Content Remove=".codex-build*\**\*" />
+        <Content Remove=".codex-*\**\*" />
         <None Remove="CitusManager.Tests\**\*" />
+        <None Remove="CitusManager.Agent\**\*" />
+        <None Remove=".codex-build*\**\*" />
+        <None Remove=".codex-*\**\*" />
     </ItemGroup>
 
 </Project>

@@ -1,5 +1,12 @@
 # Citus Manager
 
+Recovery feature maturity: LogicalPortable **Stable**; PhysicalPitr **Beta**; CoordinatedSnapshot **Beta**.
+Activation is separate from maturity. See [graduation criteria](docs/backup-restore/graduation-criteria.md).
+
+Backup and restore operator documentation starts at the [architecture and runbook index](docs/backup-restore/architecture.md). Agent identity/process details and physical-provider internals remain available in the linked component documents.
+
+Recovery engines and agents ship with fail-closed two-stage gates. Read [recovery feature gates](docs/backup-restore/feature-flags.md) before enabling Beta physical PITR, coordinated snapshots, or host agents.
+
 ![Citus Manager](docs/assets/banner.png)
 
 > A self-hosted web control plane for operating existing PostgreSQL/Citus clusters with safer, observable workflows.
@@ -90,11 +97,18 @@ The console uses the control coordinator by default. Parser-proven read-only wor
 
 ### Logical backup and restore
 
+Parallel directory mode is opt-in; format, job controls, spool/path guards, and current encryption limitation:
+[`logical-parallel-directory.md`](docs/backup-restore/logical-parallel-directory.md).
+
 - On-demand and scheduled logical backups with retention, pinning, progress, retries, and restore workflows.
 - Local, S3-compatible (including R2), and Google Drive destinations.
 - Email and Telegram backup notifications.
 - Optional AES-GCM artifact encryption, authenticated manifests, checksums, and restore-time integrity validation.
 - PostgreSQL backup tool selection by server major version.
+
+Logical consistency defaults to `OnlineBestEffort`: the topology fingerprint is checked before and after the dump, but the run is never shown as application-consistent. `QuiescedWrites` requires a server-configured HTTPS maintenance webhook with an allowlisted host. A run becomes `QuiescedLogical` only after that provider returns a lease and evidence ID; release is retried on success, failure, cancellation, and startup recovery. The webhook URL is never supplied by a policy or run request.
+
+A logical archive is labeled `ArtifactValidated` only after real archive validation and a committed required-destination manifest. Logical backups are never labeled `RecoverySetValidated`.
 
 Logical dumps are not replacements for physical backup, WAL archiving, point-in-time recovery, or a tested disaster-recovery plan.
 
@@ -130,6 +144,8 @@ flowchart LR
 ```
 
 The separate control database stores users, encrypted connection profiles, plans, checkpoints, monitoring samples, alerts, and audit metadata. Citus Manager connects to cluster nodes using configured profiles; it does not become part of the Citus data path.
+
+The staged cluster backup and restore direction is recorded in [ADR-0001](docs/adr/ADR-0001-cluster-backup-restore.md). Logical export, physical recovery points/WAL proof, coordinated snapshots, isolated restore, drills, retention, observability, and recovery-catalog tooling are implemented behind their safety/configuration gates. Physical PITR and snapshots remain Beta and require a production-like staging drill; a base-backup refresh alone is never a restorable cluster recovery set. See the [operator architecture](docs/backup-restore/architecture.md) and [agent protocol](docs/backup-restore/agent-protocol.md).
 
 ## Screenshots
 
@@ -193,9 +209,11 @@ Citus Manager is a **Public Beta**. Core workflows are implemented and covered b
 
 ## Compatibility
 
-**Validated with PostgreSQL 18 and Citus 14.** This is the combination successfully tested by the project owner.
+**Owner-reported validation: PostgreSQL 18 with Citus 14.** The repository does not contain a reproducible live transcript, and this statement does not certify physical PITR or snapshot recovery.
 
-The container includes PostgreSQL client toolchains for majors 14–18 so backup jobs can select compatible `pg_dump`/`pg_restore` binaries. Their presence does **not** mean every server combination in that range is validated. A live capability scan blocks operations when required functions, signatures, or metadata are unavailable.
+The container includes PostgreSQL client toolchains for majors 14–18 so backup jobs can select compatible `pg_dump`/`pg_restore` and optional globals `pg_dumpall`/`psql` binaries. Globals are opt-in, always encrypted, exclude role password hashes by default, and restore with fail-on-conflict behavior. Their presence does **not** mean every server combination in that range is validated. A live capability scan blocks operations when required functions, signatures, or metadata are unavailable.
+
+Use the exact [backup and restore compatibility matrix](docs/backup-restore/compatibility-matrix.md) before enabling a recovery engine. It separates live, relational, deterministic simulated, parser/contract, unvalidated, and rejected evidence and links every row to repository provenance.
 
 ## Quick start with Docker Compose
 
@@ -330,7 +348,7 @@ Citus Manager does not:
 
 - Provision VMs, containers, PostgreSQL instances, coordinators, or workers.
 - Configure DNS, routing, firewalls, TLS, PostgreSQL authentication, or `pg_hba.conf`.
-- Replace HA/failover, physical backup, WAL archiving, or PITR.
+- Replace an HA/failover manager or the organization's independent DR program; physical backup/PITR still depends on operator-owned repositories, WAL archiving, key recovery, monitoring, and restore drills.
 - Repair lost unique shard data or make unsafe removal recoverable.
 - Remove the need for staging rehearsals, capacity planning, monitoring, or database expertise.
 

@@ -16,7 +16,9 @@ public interface ICitusInspector
     Task<IReadOnlyList<DatabaseActivityResponse>> GetActivityAsync(ClusterProfile cluster, CancellationToken cancellationToken);
 }
 
-public sealed class CitusInspector(ICitusConnectionFactory connections) : ICitusInspector
+public sealed class CitusInspector(
+    ICitusConnectionFactory connections,
+    ICitusCapabilityService capabilityService) : ICitusInspector
 {
     private static readonly string[] TrackedFunctions =
     [
@@ -35,10 +37,25 @@ public sealed class CitusInspector(ICitusConnectionFactory connections) : ICitus
     public async Task<ClusterInventoryResponse> CollectAsync(
         ClusterProfile cluster, CancellationToken cancellationToken)
     {
+        var physicalCapability = await capabilityService.ScanAsync(cluster, cancellationToken);
         await using var connection = connections.Create(cluster);
         await connection.OpenAsync(cancellationToken);
 
-        var capability = await ReadCapabilitiesAsync(connection, cancellationToken);
+        var capability = (await ReadCapabilitiesAsync(connection, cancellationToken)) with
+        {
+            PostgreSqlVersionNumber = physicalCapability.PostgreSqlVersionNumber,
+            ExactFunctions = physicalCapability.ExactFunctions.Select(function =>
+                new ExactFunctionCapabilityResponse(
+                    function.Signature, function.Available, function.Schema,
+                    function.Arguments, function.ResultType)).ToArray(),
+            HasMxMetadataWorkers = physicalCapability.HasMxMetadataWorkers,
+            ClusterChangeBlockState = physicalCapability.BlockState.ToString(),
+            NodeReachability = physicalCapability.Reachability.Select(node =>
+                new NodeReachabilityResponse(
+                    node.NodeId, node.GroupId, node.Reachable, node.Status)).ToArray(),
+            SafetyBlockers = physicalCapability.SafetyBlockers,
+            SupportsCoordinatedSnapshot = physicalCapability.SupportsCoordinatedSnapshot
+        };
         if (string.IsNullOrWhiteSpace(capability.CitusVersion))
             throw new InvalidOperationException("Citus extension is not installed in the selected database.");
 

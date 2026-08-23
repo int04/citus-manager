@@ -71,6 +71,127 @@ public sealed class BackupPostgresToolTests
         Assert.DoesNotContain("PGOPTIONS", original);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void Directory_dump_uses_requested_parallel_jobs(int jobs)
+    {
+        var source = new ClusterProfile
+        {
+            Name = "source", Host = "coordinator", Port = 5432, Database = "app", Username = "backup"
+        };
+
+        var arguments = PostgresToolRunner.BuildDirectoryDumpArguments(
+            source, 18, "gzip:5", Path.Combine(Path.GetTempPath(), "logical-directory"), jobs);
+
+        Assert.Contains("--format=directory", arguments);
+        AssertArgumentValue(arguments, "--jobs", jobs.ToString());
+        AssertArgumentValue(arguments, "--file", Path.GetFullPath(Path.Combine(Path.GetTempPath(), "logical-directory")));
+    }
+
+    [Theory]
+    [InlineData(14, "5", false)]
+    [InlineData(15, "5", false)]
+    [InlineData(16, "gzip:5", false)]
+    [InlineData(17, "gzip:5", true)]
+    [InlineData(18, "gzip:5", true)]
+    public void Directory_dump_arguments_are_version_safe(
+        int postgresMajor, string expectedCompression, bool expectsExcludeExtension)
+    {
+        var source = new ClusterProfile { Name = "source", Host = "coordinator" };
+
+        var arguments = PostgresToolRunner.BuildDirectoryDumpArguments(
+            source, postgresMajor, "gzip:5", Path.Combine(Path.GetTempPath(), "logical-directory"), 4);
+
+        Assert.Contains($"--compress={expectedCompression}", arguments);
+        Assert.Equal(expectsExcludeExtension, arguments.Contains("--exclude-extension=citus"));
+    }
+
+    [Theory]
+    [InlineData(14, "5", false)]
+    [InlineData(15, "5", false)]
+    [InlineData(16, "gzip:5", false)]
+    [InlineData(17, "gzip:5", true)]
+    [InlineData(18, "gzip:5", true)]
+    public void Custom_dump_runtime_arguments_are_also_version_safe(
+        int postgresMajor, string expectedCompression, bool expectsExcludeExtension)
+    {
+        var source = new ClusterProfile { Name = "source", Host = "coordinator" };
+
+        var arguments = PostgresToolRunner.BuildDumpArguments(source, postgresMajor, "gzip:5");
+
+        Assert.Contains("--format=custom", arguments);
+        Assert.Contains($"--compress={expectedCompression}", arguments);
+        Assert.Equal(expectsExcludeExtension, arguments.Contains("--exclude-extension=citus"));
+    }
+
+    [Theory]
+    [InlineData(14, "zstd:5")]
+    [InlineData(15, "lz4:5")]
+    [InlineData(16, "brotli:5")]
+    [InlineData(17, "unknown")]
+    [InlineData(18, "none:5")]
+    public void Directory_dump_rejects_unsupported_compression(int postgresMajor, string compression)
+    {
+        var source = new ClusterProfile { Name = "source", Host = "coordinator" };
+
+        Assert.ThrowsAny<ArgumentException>(() => PostgresToolRunner.BuildDirectoryDumpArguments(
+            source, postgresMajor, compression, Path.Combine(Path.GetTempPath(), "logical-directory"), 4));
+    }
+
+    [Fact]
+    public void Directory_archive_validation_requires_regular_toc_and_counts_files()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "citus-manager-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(directory, "data"));
+        try
+        {
+            File.WriteAllBytes(Path.Combine(directory, "data", "1.dat.gz"), [1, 2]);
+            Assert.Throws<InvalidDataException>(() => PostgresToolRunner.ValidateDirectoryArchive(directory));
+
+            File.WriteAllBytes(Path.Combine(directory, "toc.dat"), [3, 4, 5]);
+            Assert.Equal(5, PostgresToolRunner.ValidateDirectoryArchive(directory));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(33)]
+    public void Parallel_jobs_outside_safe_range_are_rejected(int jobs)
+    {
+        var target = new ClusterProfile { Name = "target", Host = "coordinator" };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            PostgresToolRunner.BuildDirectoryRestoreArguments(target, "data", false, jobs, null));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void Directory_restore_uses_requested_parallel_jobs(int jobs)
+    {
+        var target = new ClusterProfile { Name = "target", Host = "coordinator" };
+
+        var arguments = PostgresToolRunner.BuildDirectoryRestoreArguments(target, "data", false, jobs, null);
+
+        Assert.Contains("--format=directory", arguments);
+        AssertArgumentValue(arguments, "--jobs", jobs.ToString());
+    }
+
+    [Fact]
+    public void Stream_restore_remains_single_job_custom_format()
+    {
+        var target = new ClusterProfile { Name = "target", Host = "coordinator" };
+
+        var arguments = PostgresToolRunner.BuildRestoreArguments(target, "data", false, 1, null);
+
+        Assert.Contains("--format=custom", arguments);
+        AssertArgumentValue(arguments, "--jobs", "1");
+    }
+
     [Fact]
     public void Safe_diagnostic_preserves_error_before_long_query()
     {
@@ -148,5 +269,12 @@ public sealed class BackupPostgresToolTests
     {
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
             ValueTask.FromException(new IOException("Broken pipe"));
+    }
+
+    private static void AssertArgumentValue(IReadOnlyList<string> arguments, string option, string expected)
+    {
+        var index = arguments.ToList().IndexOf(option);
+        Assert.True(index >= 0);
+        Assert.Equal(expected, arguments[index + 1]);
     }
 }

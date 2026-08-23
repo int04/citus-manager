@@ -120,14 +120,7 @@ public sealed class OperationExecutor(
         {
             logger.LogError(exception, "Operation {OperationId} failed ({ErrorType}, SQLSTATE {SqlState}).",
                 operation.Id, exception.GetType().Name, (exception as PostgresException)?.SqlState);
-            operation.Status = operation.Kind is OperationKind.RemoveWorker or OperationKind.RetireWorker or
-                               OperationKind.MigrateControlCoordinator ||
-                               (operation.Kind == OperationKind.ConvertTable && HasStep(operation, "table-preflight")) ||
-                               (operation.Kind == OperationKind.MergeRangePartitions && HasStep(operation, "merge-cutover-started")) ||
-                               (operation.Kind == OperationKind.RebuildIndex &&
-                                operation.Steps.Any(x => x.Name == "reindex-started")) ||
-                               (operation.Kind == OperationKind.ChangeTableMode && HasStep(operation, "mode-change-command-dispatched") &&
-                                !HasStep(operation, "mode-change-rolled-back") && !HasStep(operation, "mode-change-committed"))
+            operation.Status = RequiresRecoveryAfterFailure(operation)
                 ? OperationStatus.RecoveryRequired
                 : OperationStatus.Failed;
             operation.SafeError = exception switch
@@ -385,6 +378,16 @@ public sealed class OperationExecutor(
     {
         if (!HasStep(operation, "rebalance-started"))
         {
+            var preparation = await mutator.PrepareRebalanceAsync(cluster, cancellationToken);
+            await SaveStepAsync(operation, "rebalance-recovery", "Succeeded",
+                (preparation.CleanupRequired
+                    ? preparation.CoordinatorEndpointChanged
+                        ? $"Cleaned {preparation.CleanedResourceCount} orphaned resource(s) after safely recovering coordinator endpoint {preparation.CoordinatorHost}:{preparation.CoordinatorPort}."
+                        : $"Cleaned {preparation.CleanedResourceCount} orphaned resource(s) before rebalance."
+                    : "No orphaned Citus resources require cleanup.") +
+                (preparation.ResyncedMetadataNodeCount > 0
+                    ? $" Resynchronized metadata on {preparation.ResyncedMetadataNodeCount} node(s)."
+                    : " Metadata fingerprints match on all metadata nodes."), cancellationToken);
             var jobId = await mutator.StartRebalanceAsync(cluster, drainOnly, cancellationToken);
             await SaveStepAsync(operation, "rebalance-started", "Succeeded", $"Background rebalance started; job_id={jobId?.ToString() ?? "unavailable"}.", cancellationToken);
             operation.ResultJson = JsonSerializer.Serialize(new { jobId });
@@ -392,7 +395,11 @@ public sealed class OperationExecutor(
             await db.SaveChangesAsync(cancellationToken);
         }
         await MonitorRebalanceAsync(operation, cluster, null, ReadTrackedJobId(operation), cancellationToken);
-        await CompleteAsync(operation, new { state = "completed" }, cancellationToken);
+        await CompleteAsync(operation, new
+        {
+            state = "completed",
+            postgreSqlProgressJson = ReadPostgreSqlProgressJson(operation.ResultJson)
+        }, cancellationToken);
     }
 
     private async Task ExecuteRetireAsync(
@@ -800,6 +807,28 @@ public sealed class OperationExecutor(
                 var stopped = await mutator.StopRebalanceAsync(cluster, jobId, hostStoppingToken);
                 if (drainTarget is not null)
                     await mutator.SetShardEligibilityAsync(cluster, drainTarget.Host, drainTarget.Port, true, hostStoppingToken);
+                var finalPostgreSqlProgress = ReadPostgreSqlProgressJson(operation.ResultJson);
+                if (stopped)
+                {
+                    try
+                    {
+                        finalPostgreSqlProgress = (await mutator.ReadRebalanceStatusAsync(
+                            cluster, jobId, hostStoppingToken)).RawJson;
+                    }
+                    catch (NpgsqlException)
+                    {
+                        // Cancellation already succeeded; retain the last durable snapshot if final status cannot be read.
+                    }
+                    catch (TimeoutException)
+                    {
+                        // Cancellation already succeeded; retain the last durable snapshot if final status cannot be read.
+                    }
+                }
+                operation.ResultJson = JsonSerializer.Serialize(new
+                {
+                    state = stopped ? "cancelled" : "recovery-required",
+                    postgreSqlProgressJson = finalPostgreSqlProgress
+                });
                 operation.Status = stopped ? OperationStatus.Cancelled : OperationStatus.RecoveryRequired;
                 operation.SafeError = stopped ? null : "Installed Citus cannot confirm rebalance stop; inspect cluster job state.";
                 operation.CompletedAt = DateTimeOffset.UtcNow;
@@ -833,7 +862,7 @@ public sealed class OperationExecutor(
                 operation.Steps.Count, Math.Max(operation.Steps.Count + 1, 4), percent, percentBasis,
                 status.MovesProcessed, status.MovesTotal, status.BytesProcessed, status.BytesTotal,
                 status.CurrentSource, status.CurrentTarget, status.CurrentTable, status.CurrentShard,
-                status.JobId ?? jobId, now, stalledAt, null, status.Error));
+                status.JobId ?? jobId, now, stalledAt, null, status.Error, status.RawJson));
             operation.Version++;
             await db.SaveChangesAsync(hostStoppingToken);
             if (status.IsFailed)
@@ -856,6 +885,17 @@ public sealed class OperationExecutor(
         }
         catch (JsonException) { }
         return null;
+    }
+
+    private static string? ReadPostgreSqlProgressJson(string? resultJson)
+    {
+        if (string.IsNullOrWhiteSpace(resultJson)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<OperationProgressSnapshot>(resultJson,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })?.PostgreSqlProgressJson;
+        }
+        catch (JsonException) { return null; }
     }
 
     private async Task CompleteAsync(ClusterOperation operation, object result, CancellationToken cancellationToken)
@@ -905,6 +945,15 @@ public sealed class OperationExecutor(
 
     private static bool HasStep(ClusterOperation operation, string name) =>
         operation.Steps.Any(x => x.Name == name && x.Status == "Succeeded");
+
+    internal static bool RequiresRecoveryAfterFailure(ClusterOperation operation) =>
+        operation.Kind is OperationKind.RemoveWorker or OperationKind.RetireWorker ||
+        operation.Kind == OperationKind.MigrateControlCoordinator && HasStep(operation, "source-write-fence") ||
+        operation.Kind == OperationKind.ConvertTable && HasStep(operation, "table-preflight") ||
+        operation.Kind == OperationKind.MergeRangePartitions && HasStep(operation, "merge-cutover-started") ||
+        operation.Kind == OperationKind.RebuildIndex && operation.Steps.Any(x => x.Name == "reindex-started") ||
+        operation.Kind == OperationKind.ChangeTableMode && HasStep(operation, "mode-change-command-dispatched") &&
+        !HasStep(operation, "mode-change-rolled-back") && !HasStep(operation, "mode-change-committed");
 
     private async Task RemoveQueryEndpointRegistrationAsync(
         Guid clusterId, string host, int port, CancellationToken cancellationToken)

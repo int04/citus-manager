@@ -9,6 +9,10 @@
     var policy = backupPage.Policy;
     var canOperate = User.IsInRole("Operator") || User.IsInRole("Admin");
     var isAdmin = User.IsInRole("Admin");
+    var effectiveEngine = Model.FeatureStates.ToDictionary(x => x.Feature, x => x.Effective, StringComparer.Ordinal);
+    var agentsEnabled = effectiveEngine.GetValueOrDefault("Agents");
+    var currentEngineEnabled = effectiveEngine.GetValueOrDefault(policy.Engine.ToString()) &&
+        (policy.Engine == CitusManager.Contracts.BackupEngine.LogicalPortable || agentsEnabled);
     var successfulRuns = backupPage.BackupRuns.Count(x => (x.Status is "Succeeded" or "PartialSucceeded") && x.Destinations.Any(y => y.Status == "Succeeded"));
     var activeRuns = backupPage.BackupRuns.Count(x => x.Status is "Queued" or "Running" or "RetryScheduled" or "Cancelling");
     string FormatUtcOffset(TimeSpan offset)
@@ -45,9 +49,33 @@
         <div class="heading-actions">
             @if (policy.IsConfigured)
             {
-                <button class="btn btn-primary" type="button" id="backup-now" data-url="/api/clusters/@backupPage.Cluster.Id/backup-runs">
-                    <i class="fa fa-play" aria-hidden="true"></i><span>@T["Action.BackupNow"]</span>
-                </button>
+                @if (policy.Engine == CitusManager.Contracts.BackupEngine.PhysicalPitr)
+                {
+                    @if (currentEngineEnabled)
+                    {
+                        <button class="btn btn-primary" type="button" data-dialog-open="physical-backup-dialog">
+                            <i class="fa fa-server" aria-hidden="true"></i><span>@T["Physical.RefreshNow"]</span>
+                        </button>
+                    }
+                    else if (isAdmin)
+                    {
+                        <button class="btn btn-secondary" type="button" data-dialog-open="backup-policy-dialog" title="@T["Js.EngineActivateHelp"]">
+                            <i class="fa fa-shield" aria-hidden="true"></i><span>@T["Physical.EngineActivate"]</span>
+                        </button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-secondary" type="button" disabled title="@T["Js.EngineActivateHelp"]">
+                            <i class="fa fa-lock" aria-hidden="true"></i><span>@T["Physical.EngineActivate"]</span>
+                        </button>
+                    }
+                }
+                else
+                {
+                    <button class="btn btn-primary" type="button" id="backup-now" data-url="/api/clusters/@backupPage.Cluster.Id/backup-runs" disabled="@(!currentEngineEnabled)">
+                        <i class="fa fa-play" aria-hidden="true"></i><span>@T["Action.BackupNow"]</span>
+                    </button>
+                }
             }
             else
             {
@@ -72,6 +100,39 @@
     <article class="metric-card"><span>@T["Overview.Retention"]</span><strong class="backup-metric-text">@T["Overview.RetentionDays", policy.RetentionDays]</strong><small>@T["Overview.RetentionHelp", policy.RetentionMinimum, policy.RetentionMaximum]</small></article>
 </section>
 
+@if (policy.Engine == CitusManager.Contracts.BackupEngine.PhysicalPitr || backupPage.PhysicalInventory.TotalCount > 0)
+{
+    <section class="section-block" aria-labelledby="recovery-points-title"
+             data-recovery-points data-url="/api/clusters/@backupPage.Cluster.Id/recovery-points?page=1&amp;pageSize=50">
+        <div class="section-title"><div><h2 id="recovery-points-title">@T["RecoveryPoints.Title"]</h2><p>@T["RecoveryPoints.Help"]</p></div></div>
+        <div class="backup-empty" data-recovery-points-empty>@T["RecoveryPoints.Loading"]</div>
+        <div class="physical-health-grid hidden" data-recovery-points-list></div>
+    </section>
+    <section class="section-block" aria-labelledby="physical-inventory-title">
+        <div class="section-title"><div><h2 id="physical-inventory-title">@T["Physical.InventoryTitle"]</h2><p>@T["Physical.InventoryHelp"]</p></div></div>
+        <div class="warning-callout physical-boundary"><strong>@T["Physical.BaseSetsBoundaryTitle"]</strong> @T["Physical.BaseSetsBoundaryHelp"]</div>
+        <div class="physical-health-grid" aria-label="@T["Physical.StanzaHealth"]">
+            @if (backupPage.PhysicalInventory.Stanzas.Count == 0) { <div class="backup-empty">@T["Physical.NoHealth"]</div> }
+            @foreach (var stanza in backupPage.PhysicalInventory.Stanzas)
+            {
+                <article class="panel physical-health-card">
+                    <div><span class="status-pill @(stanza.Status == "Healthy" ? "success" : stanza.Status == "Drifted" ? "warning" : "danger")">@T[$"Physical.Health.{stanza.Status}"]</span><strong>@T["Physical.Group", stanza.CitusGroupId]</strong></div>
+                    <small>@stanza.Provider · @stanza.RepositoryName · <code>@stanza.Stanza</code></small>
+                    @if (!string.IsNullOrWhiteSpace(stanza.SafeReason)) { <p class="backup-error">@stanza.SafeReason</p> }
+                </article>
+            }
+        </div>
+        <div class="table-wrap backup-table"><table><thead><tr><th>@T["Physical.Set"]</th><th>@T["Physical.GroupLabel"]</th><th>@T["Physical.Type"]</th><th>@T["Physical.InventoryClass"]</th><th>@T["Physical.Availability"]</th><th>@T["Physical.Completed"]</th></tr></thead><tbody>
+        @if (backupPage.PhysicalInventory.Sets.Count == 0) { <tr><td colspan="6" class="backup-empty-cell">@T["Physical.NoSets"]</td></tr> }
+        @foreach (var set in backupPage.PhysicalInventory.Sets)
+        {
+            <tr><td><code>@set.BackupSetLabel</code><small>@set.Provider · @set.RepositoryName</small></td><td>@T["Physical.Group", set.CitusGroupId]<small><code>@set.Stanza</code></small></td><td>@T[$"Physical.Type.{set.BackupType}"]</td><td><span class="status-pill @(set.Origin == "ExternalInventory" ? "neutral" : "success")">@(set.Origin == "ExternalInventory" ? T["Physical.ExternalInventory"] : T["Physical.ManagerCreated"])</span><small>@(set.Origin == "ExternalInventory" ? T["Physical.InventoryOnly"] : T["Physical.BaseSetOnly"])</small></td><td><span class="status-pill @(set.Availability == "Available" ? "success" : "danger")">@T[$"Physical.{set.Availability}"]</span>@if (!string.IsNullOrWhiteSpace(set.UnavailableReason)) { <small class="backup-error">@set.UnavailableReason</small> }</td><td>@set.CompletedAt.ToString("g")<small>@(set.RepositorySizeBytes is null ? T["Physical.SizeUnavailable"] : FormatBytes(set.RepositorySizeBytes.Value))</small></td></tr>
+        }
+        </tbody></table></div>
+        @if (backupPage.PhysicalInventory.HasMore) { <p><a href="/api/clusters/@backupPage.Cluster.Id/physical-backup-inventory?page=2&amp;pageSize=@backupPage.PhysicalInventory.PageSize" target="_blank" rel="noopener">@T["Physical.MoreInventory"]</a></p> }
+    </section>
+}
+
 <section class="section-block">
     <div class="section-title">
         <div><h2>@T["Policy.Title"]</h2><p>@T["Policy.Help"]</p></div>
@@ -81,6 +142,9 @@
         <dl class="backup-summary-grid">
             <div><dt>@T["Overview.Schedule"]</dt><dd>@T["Policy.ScheduleSummary", policy.Interval, T[$"Schedule.Unit.{policy.Unit}"]]</dd><small>@policy.TimeZone · @(policy.NextRunAt?.ToString("u") ?? T["Overview.NoNextRun"])</small></div>
             <div><dt>@T["Policy.RetentionEncryption"]</dt><dd>@T["Overview.RetentionDays", policy.RetentionDays]</dd><small>@(policy.EncryptionEnabled ? T["Policy.Encrypted"] : T["Policy.Unencrypted"])</small></div>
+            <div><dt>@T["Policy.ArtifactMode"]</dt><dd>@T[$"Policy.ArtifactMode.{policy.LogicalArtifactMode}"]</dd><small>@T["Policy.JobsSummary", policy.LogicalDumpJobs, policy.LogicalRestoreJobs]</small></div>
+            <div><dt>@T["Policy.ConsistencyMode"]</dt><dd>@T[$"Consistency.{policy.LogicalConsistencyMode}"]</dd><small>@T["Policy.ConsistencyModeHelp"]</small></div>
+            <div><dt>@T["Physical.Engine"]</dt><dd>@T[$"Physical.Engine.{policy.Engine}"]</dd><small>@(policy.PhysicalRepositoryProfileId is null ? T["Physical.NoRepository"] : backupPage.PhysicalRepositoryProfiles.FirstOrDefault(x => x.Id == policy.PhysicalRepositoryProfileId)?.Name ?? T["Physical.UnavailableRepository"])</small></div>
             <div><dt>@T["Profiles.StorageDestinations"]</dt><dd>@policy.StorageProfileIds.Count</dd><small>@string.Join(", ", backupPage.StorageProfiles.Where(x => policy.StorageProfileIds.Contains(x.Id)).Select(x => x.Name))</small></div>
             <div><dt>@T["Profiles.Notifications"]</dt><dd>@policy.NotificationProfileIds.Count</dd><small>@(policy.NotificationProfileIds.Count == 0 ? T["Profiles.NoNotifications"] : string.Join(", ", backupPage.NotificationProfiles.Where(x => policy.NotificationProfileIds.Contains(x.Id)).Select(x => x.Name)))</small></div>
         </dl>
@@ -90,6 +154,7 @@
                 <button class="btn btn-secondary" type="button" data-dialog-open="template-dialog">@T["Action.ManageTemplates"]</button>
                 <button class="btn btn-secondary" type="button" data-dialog-open="storage-dialog">@T["Action.ManageStorage"]</button>
                 <button class="btn btn-secondary" type="button" data-dialog-open="notification-dialog">@T["Action.ManageNotifications"]</button>
+                @if (isAdmin) { <button class="btn btn-secondary" type="button" data-dialog-open="physical-repository-dialog">@T["Action.ManagePhysicalRepositories"]</button> }
             </div>
         }
     </div>
@@ -102,19 +167,21 @@
     @foreach (var run in backupPage.BackupRuns)
     {
         var active = run.Status is "Queued" or "Running" or "RetryScheduled" or "Cancelling";
-        var restorable = (run.Status is "Succeeded" or "PartialSucceeded") && run.Destinations.Any(x => x.Status == "Succeeded");
+        var physicalRun = run.Engine == "PhysicalPitr";
+        var snapshotRun = run.Engine == "CoordinatedSnapshot";
+        var restorable = !physicalRun && !snapshotRun && (run.Status is "Succeeded" or "PartialSucceeded") && run.Restorability == "ArtifactValidated";
         <tr data-backup-run="@run.Id" data-progress-url="/api/backup-runs/@run.Id/progress">
-            <td><strong>@run.RequestedAt.ToString("g")</strong><small>@T[$"Trigger.{run.Trigger}"] · @T["Runs.Attempt", run.Attempt]</small></td>
+            <td><strong>@run.RequestedAt.ToString("g")</strong><small>@T[$"Trigger.{run.Trigger}"] · @T["Runs.Attempt", run.Attempt]</small>@if (physicalRun) { <small>@T["Physical.BaseSetRun"] · @T[$"Physical.Type.{run.PhysicalBackupType}"]</small> }</td>
             <td><span data-field="status" data-status="@run.Status" class="status-pill @StatusClass(run.Status)">@T[$"Status.{run.Status}"]</span><small data-field="phase" data-phase="@run.Phase">@(run.Phase == "Download/Decrypt" ? T["Phase.DownloadDecrypt"] : T[$"Phase.{run.Phase}"])</small>@if (!string.IsNullOrWhiteSpace(run.SafeError)) { <small class="backup-error" data-field="error">@run.SafeError</small> } else { <small class="backup-error hidden" data-field="error"></small> }</td>
-            <td><strong data-field="bytes">@FormatBytes(run.BytesProcessed)</strong><small data-field="estimate">@(run.SourceBytesEstimate is null ? T["Runs.RawUnavailable"] : T["Runs.RawEstimate", FormatBytes(run.SourceBytesEstimate.Value)])</small><small data-field="artifact">@(run.ArtifactBytes is null ? T["Runs.ArchivePending"] : T["Runs.Archive", FormatBytes(run.ArtifactBytes.Value)])</small><small data-field="throughput">@(run.BytesPerSecond is null ? T["Runs.WaitingStream"] : $"{FormatBytes((long)run.BytesPerSecond.Value)}/s")</small><small data-field="objects">@T["Runs.Objects", run.ObjectsCompleted, run.ObjectsTotal is null ? "" : $"/{run.ObjectsTotal}"]</small></td>
-            <td><div class="destination-stack" data-field="destinations">@foreach (var destination in run.Destinations) { <span><i class="status-dot @DotClass(destination.Status)"></i>@destination.Name <small>@T[$"Status.{destination.Status}"] · @FormatBytes(destination.BytesUploaded)</small></span> }</div></td>
+            <td>@if (physicalRun) { <strong data-field="physical-progress">@T["Physical.GroupsProgress", run.PhysicalNodes.Count(x => x.Status == "Succeeded"), run.PhysicalNodes.Count]</strong><small>@T[$"Physical.Type.{run.PhysicalBackupType}"]</small> } else if (snapshotRun) { <strong data-field="snapshot-progress">@T["Physical.GroupsProgress", run.CompletedMandatoryGroupCount, run.MandatoryGroupCount]</strong><small data-field="snapshot-coverage">@($"{run.SnapshotCoveragePercent}%")</small> } else { <strong data-field="bytes">@FormatBytes(run.BytesProcessed)</strong><small data-field="estimate">@(run.SourceBytesEstimate is null ? T["Runs.RawUnavailable"] : T["Runs.RawEstimate", FormatBytes(run.SourceBytesEstimate.Value)])</small><small data-field="artifact">@(run.ArtifactBytes is null ? T["Runs.ArchivePending"] : T["Runs.Archive", FormatBytes(run.ArtifactBytes.Value)])</small><small data-field="throughput">@(run.BytesPerSecond is null ? T["Runs.WaitingStream"] : $"{FormatBytes((long)run.BytesPerSecond.Value)}/s")</small><small data-field="objects">@T["Runs.Objects", run.ObjectsCompleted, run.ObjectsTotal is null ? "" : $"/{run.ObjectsTotal}"]</small> }</td>
+            <td>@if (physicalRun) { <div class="destination-stack" data-field="physical-nodes">@foreach (var node in run.PhysicalNodes.Take(5)) { <span><i class="status-dot @DotClass(node.Status)"></i>@T["Physical.Group", node.CitusGroupId] <small>@T[$"Status.{node.Status}"] · @node.SourceRole · @T["Runs.Attempt", node.Attempt]</small></span> }@if (run.PhysicalNodes.Count > 5) { <small>@T["Physical.MoreGroups", run.PhysicalNodes.Count - 5]</small> }</div> } else { <div class="destination-stack" data-field="destinations">@foreach (var destination in run.Destinations) { <span><i class="status-dot @DotClass(destination.Status)"></i>@destination.Name <small>@T[$"Status.{destination.Status}"] · @FormatBytes(destination.BytesUploaded)</small></span> }</div> }</td>
             <td><span data-field="duration">@Duration(run.StartedAt, run.CompletedAt, T["Common.NotStarted"])</span><small data-field="retry">@(run.RetryAt is null ? "" : T["Runs.Retry", run.RetryAt.Value.ToString("g")])</small></td>
             <td><div class="backup-actions">
                 @if (active && canOperate) { <button type="button" class="btn btn-secondary backup-icon-action" data-backup-action="cancel" data-url="/api/backup-runs/@run.Id/cancel" title="@T["Action.Cancel"]" aria-label="@T["Action.Cancel"]"><i class="fa fa-stop" aria-hidden="true"></i><span class="sr-only">@T["Action.Cancel"]</span></button> }
                 @if (restorable && canOperate) { <button type="button" class="btn btn-primary backup-icon-action" data-backup-action="restore" data-backup-id="@run.Id" title="@T["Action.Apply"]" aria-label="@T["Action.Apply"]"><i class="fa fa-database" aria-hidden="true"></i><span class="sr-only">@T["Action.Apply"]</span></button> }
                 @if (isAdmin && restorable) { var pinLabel = run.IsPinned ? T["Action.Unpin"] : T["Action.Pin"]; <button type="button" class="btn btn-ghost backup-icon-action" data-backup-action="pin" data-url="/api/backup-runs/@run.Id/pin" data-pinned="@run.IsPinned.ToString().ToLowerInvariant()" title="@pinLabel" aria-label="@pinLabel"><i class="fa fa-thumb-tack" aria-hidden="true"></i><span class="sr-only">@pinLabel</span></button> }
                 @if (isAdmin && !active) { <button type="button" class="btn btn-danger backup-icon-action" data-backup-action="delete" data-url="/api/backup-runs/@run.Id" title="@T["Action.Delete"]" aria-label="@T["Action.Delete"]"><i class="fa fa-trash" aria-hidden="true"></i><span class="sr-only">@T["Action.Delete"]</span></button> }
-                <details class="backup-run-details"><summary class="backup-icon-action" title="@T["Runs.Details"]" aria-label="@T["Runs.Details"]"><i class="fa fa-ellipsis-h" aria-hidden="true"></i><span class="sr-only">@T["Runs.Details"]</span></summary><ol>@foreach (var step in run.Steps.OrderBy(x => x.Sequence)) { <li><span>@T[$"Phase.{step.Phase}"]</span><small>@T[$"Status.{step.Status}"]@(string.IsNullOrWhiteSpace(step.Detail) ? "" : $" · {step.Detail}")</small></li> }</ol><p>@T["Runs.ApplicationConsistent"] <strong>@(run.ApplicationConsistent ? T["Common.Yes"] : T["Common.No"])</strong> · <a href="/api/backup-runs/@run.Id/manifest" target="_blank" rel="noopener">@T["Runs.Manifest"]</a></p></details>
+                <details class="backup-run-details"><summary class="backup-icon-action" title="@T["Runs.Details"]" aria-label="@T["Runs.Details"]"><i class="fa fa-ellipsis-h" aria-hidden="true"></i><span class="sr-only">@T["Runs.Details"]</span></summary>@if (physicalRun) { <p><strong>@T["Physical.BaseSetOnly"]</strong> @T["Physical.BaseSetsBoundaryHelp"]</p><ol class="physical-node-list">@foreach (var node in run.PhysicalNodes) { <li><span>@T["Physical.Group", node.CitusGroupId] · @node.SourceRole</span><small>@T[$"Status.{node.Status}"] · @node.Phase · @T["Runs.Attempt", node.Attempt]@(string.IsNullOrWhiteSpace(node.BackupSetLabel) ? "" : $" · {node.BackupSetLabel}")</small>@if (!string.IsNullOrWhiteSpace(node.SafeError)) { <small class="backup-error">@node.SafeError</small> }</li> }</ol> } else { <ol>@foreach (var step in run.Steps.OrderBy(x => x.Sequence)) { <li><span>@T[$"Phase.{step.Phase}"]</span><small>@T[$"Status.{step.Status}"]@(string.IsNullOrWhiteSpace(step.Detail) ? "" : $" · {step.Detail}")</small></li> }</ol><p>@T["Runs.Consistency"] <strong>@T[$"Consistency.{run.ConsistencyClass}"]</strong> · @T["Runs.Restorability"] <strong>@T[$"Restorability.{run.Restorability}"]</strong> · <a href="/api/backup-runs/@run.Id/manifest" target="_blank" rel="noopener">@T["Runs.Manifest"]</a></p> }</details>
             </div></td>
         </tr>
     }
@@ -133,7 +200,10 @@
             <td><span data-field="status" data-status="@restore.Status" class="status-pill @StatusClass(restore.Status)">@T[$"Status.{restore.Status}"]</span><small data-field="phase" data-phase="@restore.Phase">@(restore.Phase == "Download/Decrypt" ? T["Phase.DownloadDecrypt"] : T[$"Phase.{restore.Phase}"])</small></td>
             <td><strong data-field="bytes">@FormatBytes(restore.BytesProcessed)</strong><small data-field="throughput">@(restore.BytesPerSecond is null ? "" : $"{FormatBytes((long)restore.BytesPerSecond.Value)}/s")</small></td>
             <td><span class="backup-error" data-field="error">@restore.SafeError</span></td>
-            <td>@if (isAdmin && restore.Status == "RecoveryRequired" && restore.TargetClusterId is not null) { <button type="button" class="btn btn-danger backup-icon-action" data-resolve-restore-recovery data-restore-id="@restore.Id" data-url="/api/restore-runs/@restore.Id/resolve-recovery" title="@T["Recovery.ResolveAction"]" aria-label="@T["Recovery.ResolveAction"]"><i class="fa fa-check-circle" aria-hidden="true"></i><span class="sr-only">@T["Recovery.ResolveAction"]</span></button> }</td>
+            <td>
+                @if (isAdmin && restore.Status == "Succeeded" && restore.Phase == "ValidationPassed" && restore.TargetClusterId is not null) { <button type="button" class="btn btn-danger backup-icon-action" data-traffic-release data-restore-id="@restore.Id" data-target-cluster-id="@restore.TargetClusterId" title="Release traffic" aria-label="Release traffic"><i class="fa fa-external-link" aria-hidden="true"></i><span class="sr-only">Release traffic</span></button> }
+                @if (isAdmin && restore.Status == "RecoveryRequired" && restore.TargetClusterId is not null) { <button type="button" class="btn btn-danger backup-icon-action" data-resolve-restore-recovery data-restore-id="@restore.Id" data-url="/api/restore-runs/@restore.Id/resolve-recovery" title="@T["Recovery.ResolveAction"]" aria-label="@T["Recovery.ResolveAction"]"><i class="fa fa-check-circle" aria-hidden="true"></i><span class="sr-only">@T["Recovery.ResolveAction"]</span></button> }
+            </td>
         </tr>
     }
     </tbody></table></div>
@@ -141,10 +211,25 @@
 
 @if (canOperate)
 {
+    @if (policy.Engine == CitusManager.Contracts.BackupEngine.PhysicalPitr)
+    {
+        <dialog id="physical-backup-dialog" class="backup-dialog" aria-labelledby="physical-backup-title">
+            <form id="physical-backup-form" method="dialog" data-url="/api/clusters/@backupPage.Cluster.Id/physical-base-backup-runs">
+                <div class="backup-dialog-head"><div><p class="eyebrow">@T["Physical.Kicker"]</p><h2 id="physical-backup-title">@T["Physical.RefreshTitle"]</h2></div><button type="button" class="btn btn-ghost" data-dialog-close aria-label="@T["Common.Close"]"><i class="fa fa-times" aria-hidden="true"></i></button></div>
+                <div class="hidden notice" role="alert" tabindex="-1" data-dialog-feedback></div>
+                <div class="warning-callout"><strong>@T["Physical.BaseSetsBoundaryTitle"]</strong> @T["Physical.BaseSetsBoundaryHelp"]</div>
+                <input type="hidden" name="expectedPolicyVersion" value="@policy.Version" />
+                <div class="field"><label for="manualPhysicalBackupType">@T["Physical.Type"]</label><select id="manualPhysicalBackupType" name="physicalBackupType">@foreach (var type in Enum.GetValues<CitusManager.Contracts.PhysicalBackupType>()) { <option value="@type" selected="@(type == policy.ScheduledPhysicalBackupType)">@T[$"Physical.Type.{type}"]</option> }</select><small>@T["Physical.ManualTypeHelp"]</small></div>
+                <p>@T["Physical.RefreshScope"]</p>
+                <div class="form-actions"><button type="button" class="btn btn-secondary" data-dialog-close>@T["Action.Cancel"]</button><button type="submit" class="btn btn-primary"><i class="fa fa-server" aria-hidden="true"></i><span>@T["Physical.QueueRefresh"]</span></button></div>
+            </form>
+        </dialog>
+    }
     <partial name="_BackupPolicyDialog" model="Model" />
     <partial name="_TemplateDialog" model="Model" />
     <partial name="_StorageDialog" model="Model" />
     <partial name="_NotificationDialog" model="Model" />
+    @if (isAdmin) { <partial name="_PhysicalRepositoryDialog" model="Model" /> }
     <dialog id="restore-dialog" class="backup-dialog" aria-labelledby="restore-title">
         <form id="restore-form" method="dialog" data-source-database="@backupPage.Cluster.Database">
             <div class="backup-dialog-head"><div><p class="eyebrow">@T["Restore.Destructive"]</p><h2 id="restore-title">@T["Restore.ApplyTitle"]</h2></div><button type="button" class="btn btn-ghost" data-dialog-close aria-label="@T["Restore.CloseDialog"]"><i class="fa fa-times" aria-hidden="true"></i></button></div>
@@ -152,6 +237,8 @@
             <p>@T["Restore.DefaultHelp"]</p>
             <input type="hidden" name="backupRunId" />
             <div class="field"><label for="targetKind">@T["Restore.Target"]</label><select id="targetKind" name="targetKind" required><option value="">@T["Restore.ChooseTarget"]</option>@foreach (var target in backupPage.RestoreTargets.Where(x => isAdmin || x.Id != backupPage.Cluster.Id)) { <option value="@target.Id" data-same-target="@(target.Id == backupPage.Cluster.Id ? "true" : "false")">@target.Name · @target.Host:@target.Port/@target.Database</option> }<option value="external">@T["Restore.OtherConnection"]</option></select></div>
+            <label class="check-field"><input name="restoreGlobals" type="checkbox" /><span><strong>@T["Restore.Globals"]</strong><small>@T["Restore.GlobalsHelp"]</small></span></label>
+            <div class="field" data-globals-conflict><label for="globalsConflictPolicy">@T["Restore.GlobalsConflict"]</label><select id="globalsConflictPolicy" name="globalsConflictPolicy"><option value="SkipGlobals">@T["Restore.GlobalsConflict.Skip"]</option><option value="FailOnConflict">@T["Restore.GlobalsConflict.Fail"]</option></select><small>@T["Restore.GlobalsConflictHelp"]</small></div>
             <div class="backup-external hidden" data-external-target><div class="backup-form-grid"><div class="field"><label for="restoreHost">@T["Restore.Host"]</label><input id="restoreHost" name="host" maxlength="255" /></div><div class="field"><label for="restorePort">@T["Restore.Port"]</label><input id="restorePort" name="port" type="number" min="1" max="65535" value="5432" /></div><div class="field"><label for="restoreDatabase">@T["Restore.Database"]</label><input id="restoreDatabase" name="database" maxlength="63" /></div><div class="field"><label for="restoreUsername">@T["Restore.Username"]</label><input id="restoreUsername" name="username" maxlength="128" autocomplete="username" /></div><div class="field"><label for="restorePassword">@T["Restore.Password"]</label><input id="restorePassword" name="password" type="password" autocomplete="new-password" /></div><div class="field"><label for="restoreSslMode">@T["Restore.SslMode"]</label><select id="restoreSslMode" name="sslMode"><option value="Prefer">@T["Ssl.Prefer"]</option><option value="Require">@T["Ssl.Require"]</option><option value="VerifyCA">@T["Ssl.VerifyCA"]</option><option value="VerifyFull">@T["Ssl.VerifyFull"]</option></select></div></div></div>
             @if (isAdmin)
             {
@@ -186,6 +273,21 @@
     <script id="backup-i18n-data" type="application/json">@Html.Raw(JsonSerializer.Serialize(new Dictionary<string, string>
     {
         ["requestFailed"] = T["Js.RequestFailed"], ["destination"] = T["Js.Destination"], ["confirmUnencrypted"] = T["Js.ConfirmUnencrypted"],
+        ["directoryEncryptionUnsupported"] = T["Js.DirectoryEncryptionUnsupported"],
+        ["physicalRepositoryRequired"] = T["Js.PhysicalRepositoryRequired"],
+        ["engineActivationRequired"] = T["Js.EngineActivationRequired"],
+        ["engineReady"] = T["Js.EngineReady"],
+        ["engineStageHelp"] = T["Js.EngineStageHelp"],
+        ["engineActivateHelp"] = T["Js.EngineActivateHelp"],
+        ["engineActivating"] = T["Js.EngineActivating"],
+        ["queueingPhysical"] = T["Js.QueueingPhysical"],
+        ["physicalGroups"] = T["Physical.GroupsProgress"], ["physicalGroup"] = T["Physical.Group"],
+        ["physicalMoreGroups"] = T["Physical.MoreGroups"], ["attempt"] = T["Runs.Attempt"],
+        ["recoveryPointsEmpty"] = T["RecoveryPoints.Empty"],
+        ["recoveryPointsCoverage"] = T["RecoveryPoints.Coverage"],
+        ["recoveryPointsNode"] = T["RecoveryPoints.Node"],
+        ["confirmDeletePhysicalRepository"] = T["Js.ConfirmDeletePhysicalRepository"],
+        ["rolePasswordsRequireGlobals"] = T["Js.RolePasswordsRequireGlobals"],
         ["saving"] = T["Js.Saving"], ["policySaved"] = T["Js.PolicySaved"], ["queueing"] = T["Js.Queueing"], ["testing"] = T["Js.Testing"],
         ["profileTestSucceeded"] = T["Js.ProfileTestSucceeded"], ["confirmCancel"] = T["Js.ConfirmCancel"], ["cancelling"] = T["Js.Cancelling"],
         ["confirmDelete"] = T["Js.ConfirmDelete"], ["deleting"] = T["Js.Deleting"], ["confirmDeleteTemplate"] = T["Js.ConfirmDeleteTemplate"],
@@ -201,7 +303,13 @@
         ["phaseDumping"] = T["Phase.Dumping"], ["phaseUploading"] = T["Phase.Uploading"], ["phaseValidating"] = T["Phase.Validating"],
         ["phaseRetention"] = T["Phase.Retention"], ["phaseNotifications"] = T["Phase.Notifications"], ["phaseDownloadDecrypt"] = T["Phase.DownloadDecrypt"],
         ["phasePreData"] = T["Phase.PreData"], ["phaseCitusTopology"] = T["Phase.CitusTopology"], ["phaseData"] = T["Phase.Data"],
-        ["phasePostData"] = T["Phase.PostData"], ["phaseValidation"] = T["Phase.Validation"]
+        ["phasePostData"] = T["Phase.PostData"], ["phaseValidation"] = T["Phase.Validation"],
+        ["phaseDumpGlobals"] = T["Phase.DumpGlobals"], ["phaseGlobals"] = T["Phase.Globals"],
+        ["phaseOptionalQuiesceWrites"] = T["Phase.OptionalQuiesceWrites"], ["phaseCaptureTopologyBefore"] = T["Phase.CaptureTopologyBefore"],
+        ["phaseCaptureTopologyAfter"] = T["Phase.CaptureTopologyAfter"],
+        ["phaseDumpDatabase"] = T["Phase.DumpDatabase"], ["phaseCommitManifest"] = T["Phase.CommitManifest"],
+        ["phaseValidateArchive"] = T["Phase.ValidateArchive"], ["phaseReleaseMaintenance"] = T["Phase.ReleaseMaintenance"],
+        ["phaseReleaseMaintenanceFailed"] = T["Phase.ReleaseMaintenanceFailed"]
     }))</script>
     <script src="~/js/backups.js" asp-append-version="true"></script>
 }

@@ -1,5 +1,12 @@
 # Citus Manager
 
+Mức trưởng thành recovery: LogicalPortable **Stable**; PhysicalPitr **Beta**; CoordinatedSnapshot **Beta**.
+Kích hoạt tính năng không thay đổi maturity. Xem [tiêu chí graduation](docs/backup-restore/graduation-criteria.md).
+
+Tài liệu vận hành backup/restore bắt đầu tại [kiến trúc và các runbook](docs/backup-restore/architecture.md). Physical PITR và snapshot vẫn là Beta, phụ thuộc môi trường và cần restore drill giống production trước khi bật.
+
+Recovery engine và agent dùng feature gate hai tầng, mặc định fail-closed. Xem [recovery feature gates](docs/backup-restore/feature-flags.md) trước khi bật Physical PITR Beta, coordinated snapshot hoặc host agent.
+
 ![Citus Manager](docs/assets/banner.png)
 
 > Control plane web tự host để vận hành nhiều cụm PostgreSQL/Citus hiện có theo quy trình an toàn, có thể quan sát và kiểm toán.
@@ -93,12 +100,19 @@ Các khả năng chính:
 
 ### Backup và restore logic
 
+Chế độ thư mục song song là tùy chọn; định dạng, số job, guard spool/path và giới hạn mã hóa hiện tại:
+[`logical-parallel-directory.md`](docs/backup-restore/logical-parallel-directory.md).
+
 - Sao lưu logic từ coordinator, chạy ngay hoặc theo lịch; có retention, pin và tiến độ theo từng phase.
 - Đích lưu trữ local, S3-compatible và Google Drive; hỗ trợ nhiều bản sao destination cùng quy trình repair.
 - Artifact được mã hóa theo frame, kiểm tra integrity/checksum và xác thực manifest trước restore.
 - Restore nhiều phase vào target đã kiểm tra; cancellation sau khi target bị thay đổi được đánh dấu `RecoveryRequired`.
 - Thông báo backup/restore qua email SMTP hoặc Telegram.
 - Container tích hợp PostgreSQL client 14–18 để chọn đúng backup/restore toolchain; đây không phải tuyên bố hỗ trợ mọi server combination.
+
+Consistency logical mặc định là `OnlineBestEffort`: hệ thống kiểm tra fingerprint topology trước/sau dump nhưng không hiển thị run là nhất quán ở tầng ứng dụng. `QuiescedWrites` yêu cầu webhook maintenance HTTPS được cấu hình trên server với allowlist host. Run chỉ trở thành `QuiescedLogical` sau khi provider trả về lease và mã bằng chứng; thao tác thoát maintenance được thử lại khi thành công, lỗi, hủy và lúc khởi động phục hồi. URL webhook không bao giờ lấy từ policy hoặc request của run.
+
+Archive logical chỉ được gắn `ArtifactValidated` sau khi kiểm tra archive thực tế và có manifest đã commit tại đích bắt buộc. Backup logical không được gắn `RecoverySetValidated`.
 
 ### Truy cập, audit và bản địa hóa
 
@@ -134,6 +148,8 @@ flowchart LR
 ```
 
 Control DB chỉ lưu cấu hình, trạng thái operation, metric, audit và metadata của Citus Manager. Nó không chứa dữ liệu ứng dụng trong cluster được quản lý. Mỗi cluster profile kết nối đến coordinator hoặc query endpoint bằng credential đã mã hóa; quyền PostgreSQL của credential đó vẫn là lớp kiểm soát cuối cùng.
+
+Định hướng backup/restore cấp cụm theo từng phase được ghi tại [ADR-0001](docs/adr/ADR-0001-cluster-backup-restore.md). Logical export, recovery point/WAL proof, coordinated snapshot, isolated restore, drill, retention, observability và recovery catalog đã được triển khai sau các safety/configuration gate. Physical PITR và snapshot vẫn là Beta: phải diễn tập restore giống production trước khi bật; riêng base-backup refresh không phải recovery set có thể restore. Xem [kiến trúc vận hành](docs/backup-restore/architecture.md), [giao thức backup agent](docs/backup-restore/agent-protocol.md), [agent process safety](docs/backup-restore/agent-process-safety.md) và [physical repository profiles](docs/backup-restore/physical-repository-profiles.md).
 
 ## Ảnh chụp màn hình
 
@@ -199,7 +215,7 @@ Citus Manager đang ở trạng thái **Public Beta**. Các workflow chính đã
 
 **Đã xác thực thành công với PostgreSQL 18 và Citus 14.**
 
-Ứng dụng phát hiện capability thực tế của database và chặn feature khi hàm/chữ ký cần thiết không tồn tại. Image chứa `postgresql-client-14` đến `postgresql-client-18` chỉ để phục vụ backup toolchain theo major version. Điều đó **không** đồng nghĩa mọi tổ hợp PostgreSQL/Citus 14–18 đều đã được chứng nhận.
+Ứng dụng phát hiện capability thực tế của database và chặn feature khi hàm/chữ ký cần thiết không tồn tại. Image chứa `postgresql-client-14` đến `postgresql-client-18` chỉ để phục vụ backup toolchain theo major version. Điều đó **không** đồng nghĩa các tổ hợp PostgreSQL/Citus 14–18 đều đã được chứng nhận. Xem [ma trận tương thích backup/restore chính xác](docs/backup-restore/compatibility-matrix.md); mỗi dòng phân biệt rõ bằng chứng live, relational, mô phỏng deterministic, parser/contract, chưa xác thực môi trường, hoặc bị từ chối.
 
 Môi trường khác tổ hợp đã xác thực cần được kiểm thử riêng trên staging trước khi chạy operation có tác động.
 
@@ -371,7 +387,7 @@ Citus Manager không:
 
 - Provision VM, container, coordinator, worker hoặc dịch vụ cloud.
 - Thiết lập DNS, firewall, TLS certificate, PostgreSQL authentication hay `pg_hba.conf`.
-- Thay thế HA/failover manager, physical backup, WAL archive hoặc point-in-time recovery (PITR).
+- Thay thế HA/failover manager hoặc chương trình DR độc lập của tổ chức; physical backup/PITR vẫn cần repository, WAL archive, key recovery, monitoring và restore drill do operator sở hữu.
 - Biến drain/rebalance thành backup; di chuyển placement không tạo bản sao phục hồi độc lập.
 - Bỏ qua quy trình capacity planning, staging rehearsal, monitoring hoặc quyền PostgreSQL.
 

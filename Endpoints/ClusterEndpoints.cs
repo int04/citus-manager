@@ -39,6 +39,12 @@ public static class ClusterEndpoints
                 TypedResults.Ok(await service.RefreshAsync(id, cancellationToken)))
             .WithName("RefreshCluster").WithSummary("Run read-only capability and inventory collection");
 
+        group.MapGet("/{id:guid}/physical-topology", async Task<Ok<CitusPhysicalTopologySnapshot>> (
+                Guid id, ICitusPhysicalTopologyService service, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.GetAsync(id, cancellationToken)))
+            .WithName("GetClusterPhysicalTopology")
+            .WithSummary("Collect fail-closed physical PostgreSQL identity for every active Citus group");
+
         group.MapDelete("/{id:guid}", async Task<NoContent> (
                 Guid id, ClaimsPrincipal user, IClusterService service, CancellationToken cancellationToken) =>
             {

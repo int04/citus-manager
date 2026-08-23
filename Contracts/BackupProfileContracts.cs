@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using CitusManager.Domain;
 
 namespace CitusManager.Contracts;
@@ -57,3 +59,40 @@ public sealed record SaveBackupTemplateRequest
 }
 
 public sealed record BackupProfileMutationResponse(Guid Id, string Name, string Type, int Version, bool IsEnabled);
+
+/// <summary>
+/// Safe control-plane metadata for a pgBackRest repository. Repository credentials and raw
+/// pgBackRest configuration are deliberately not part of this contract.
+/// </summary>
+public sealed record SavePhysicalRepositoryProfileRequest
+{
+    [Required, MaxLength(120)] public string Name { get; init; } = string.Empty;
+    [Required, MaxLength(64)] public string Provider { get; init; } = "PgBackRest";
+    [Required, MaxLength(128)] public string RepositoryId { get; init; } = string.Empty;
+    [Required, MaxLength(128)] public string StanzaNamingRule { get; init; } =
+        "citus-{clusterId}-{role}-{groupId}";
+    public RepositoryManagementMode ManagementMode { get; init; } = RepositoryManagementMode.ExternalRetention;
+    [MaxLength(32)] public string? MinimumProviderVersion { get; init; }
+    public bool RequiredEncryption { get; init; } = true;
+    public bool IsEnabled { get; init; }
+    public int Version { get; init; }
+
+    // Capture and reject every unknown field. This makes credential/config injection fail closed
+    // instead of being silently ignored by System.Text.Json.
+    [JsonExtensionData]
+    public IDictionary<string, JsonElement>? UnsupportedFields { get; init; }
+}
+
+public sealed record PhysicalRepositoryProfileResponse(
+    Guid Id,
+    string Name,
+    string Provider,
+    string RepositoryId,
+    string StanzaNamingRule,
+    RepositoryManagementMode ManagementMode,
+    string? MinimumProviderVersion,
+    bool RequiredEncryption,
+    bool IsEnabled,
+    int Version,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);

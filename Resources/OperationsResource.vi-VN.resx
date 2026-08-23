@@ -24,4 +24,18 @@
   <data name="CoordinatorApproveAndStart" xml:space="preserve"><value>Phê duyệt và bắt đầu coordinator cutover</value></data>
   <data name="CoordinatorAwaitingAdmin" xml:space="preserve"><value>Admin phải hoàn tất checklist external failover và phê duyệt migration này.</value></data>
   <data name="AwaitingCoordinatorApprovalDetail" xml:space="preserve"><value>Plan đã tạo; đang chờ external fence, promote physical standby và Admin phê duyệt.</value></data>
+  <data name="PostgreSqlProgress" xml:space="preserve"><value>Tiến trình PostgreSQL trực tiếp</value></data>
+  <data name="PostgreSqlProgressHelp" xml:space="preserve"><value>Output mới nhất từ citus_rebalance_status() hoặc get_rebalance_progress(); tự cập nhật cùng operation.</value></data>
+  <data name="WaitingForPostgreSqlProgress" xml:space="preserve"><value>Đang chờ snapshot tiến trình đầu tiên từ PostgreSQL…</value></data>
+  <data name="CoordinatorRecoveryKicker" xml:space="preserve"><value>Cần recovery</value></data>
+  <data name="CoordinatorRecoveryTitle" xml:space="preserve"><value>Xử lý recovery của coordinator migration</value></data>
+  <data name="CoordinatorRecoveryHelp" xml:space="preserve"><value>Xác minh coordinator đã cấu hình có thể ghi và topology Citus khỏe mạnh. Xử lý record này cũng đóng các coordinator migration cũ chưa recovery của cluster.</value></data>
+  <data name="CoordinatorRecoverySafetyTitle" xml:space="preserve"><value>Checkpoint an toàn:</value></data>
+  <data name="CoordinatorRecoverySafety" xml:space="preserve"><value>Không tiếp tục cho đến khi loại bỏ nguy cơ split-brain, chỉ còn đúng một coordinator writable đang active và metadata worker đã đồng bộ.</value></data>
+  <data name="CoordinatorRecoveryAttestation" xml:space="preserve"><value>Xác nhận recovery thủ công</value></data>
+  <data name="CoordinatorRecoveryAck" xml:space="preserve"><value>Tôi đã hoàn tất recovery thủ công và xác minh coordinator cũ không thể hoạt động như writable primary.</value></data>
+  <data name="CoordinatorRecoveryNote" xml:space="preserve"><value>Tóm tắt recovery</value></data>
+  <data name="CoordinatorRecoveryType" xml:space="preserve"><value>Nhập operation ID</value></data>
+  <data name="CoordinatorRecoverySubmit" xml:space="preserve"><value>Kiểm tra cluster và hoàn tất recovery</value></data>
+  <data name="Controller.RecoveryResolved" xml:space="preserve"><value>Đã xử lý coordinator migration recovery sau khi kiểm tra mới trạng thái cluster.</value></data>
 </root>

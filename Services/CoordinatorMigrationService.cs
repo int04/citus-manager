@@ -17,6 +17,16 @@ public sealed class CoordinatorMigrationBlockedByRestoreException(
     public Guid RestoreId { get; } = restoreId;
 }
 
+public sealed class CoordinatorMigrationRecoveryRequiredException(
+    Guid operationId, string message, Exception? innerException = null)
+    : InvalidOperationException(message, innerException)
+{
+    public Guid OperationId { get; } = operationId;
+}
+
+public sealed record CoordinatorRecoveryValidation(
+    string Host, int Port, int CoordinatorNodeId, string TopologyFingerprint, DateTimeOffset ValidatedAt);
+
 public sealed record CoordinatorMigrationPlan(
     string SourceHost,
     int SourcePort,
@@ -59,6 +69,8 @@ public interface ICoordinatorMigrationService
         ClusterProfile source, string targetHost, int targetPort, CancellationToken cancellationToken);
     Task<CoordinatorMigrationValidation> ValidateExternalPromotionAsync(
         ClusterProfile source, CoordinatorMigrationPlan plan, CancellationToken cancellationToken);
+    Task<CoordinatorRecoveryValidation> ValidateRecoveredCoordinatorAsync(
+        ClusterProfile cluster, CancellationToken cancellationToken);
     Task PrepareTargetCoordinatorAsync(
         ClusterProfile targetProfile, CoordinatorMigrationPlan plan, CancellationToken cancellationToken);
 }
@@ -179,6 +191,28 @@ public sealed class CoordinatorMigrationService(ICitusConnectionFactory connecti
 
         return new(sourceFenced, sourceReachableAsStandby, targetState.EffectiveWalLsn,
             targetState.SystemIdentifier, DateTimeOffset.UtcNow);
+    }
+
+    public async Task<CoordinatorRecoveryValidation> ValidateRecoveredCoordinatorAsync(
+        ClusterProfile cluster, CancellationToken cancellationToken)
+    {
+        var state = await ReadStateAsync(cluster, requireSourceLsn: true, cancellationToken);
+        EnsureSourceCoordinator(state);
+        if (state.Coordinator is null)
+            throw new InvalidOperationException("Recovered topology has no active primary coordinator row.");
+
+        await using var connection = connections.Create(cluster);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = new NpgsqlCommand("""
+            SELECT current_setting('transaction_read_only') = 'off'
+               AND current_setting('default_transaction_read_only') = 'off'
+            """, connection);
+        if (!Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture))
+            throw new InvalidOperationException(
+                "Recovered coordinator is still read-only; restore writes before resolving migration recovery.");
+
+        return new(cluster.Host, cluster.Port, state.Coordinator.NodeId,
+            state.TopologyFingerprint, DateTimeOffset.UtcNow);
     }
 
     public async Task PrepareTargetCoordinatorAsync(

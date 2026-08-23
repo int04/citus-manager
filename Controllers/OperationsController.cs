@@ -86,6 +86,22 @@ public sealed class OperationsController(IOperationService operations, IStringLo
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    [HttpPost, Authorize(Policy = "Admin"), ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResolveCoordinatorMigrationRecovery(
+        Guid id, ResolveCoordinatorMigrationRecoveryRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await operations.ResolveCoordinatorMigrationRecoveryAsync(id, request, ActorId(), cancellationToken);
+            TempData["Notice"] = text["Controller.RecoveryResolved"].Value;
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            TempData["Error"] = exception.Message;
+        }
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
     [HttpPost, Authorize(Policy = "Operator"), ValidateAntiForgeryToken]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
     {

@@ -1,0 +1,334 @@
+{
+  "schemaVersion": 1,
+  "publishedOn": "2026-08-23",
+  "evidenceLevels": [
+    "live-end-to-end-tested",
+    "integration-relational-tested",
+    "deterministic-simulated-control-plane-tested",
+    "parser-contract-unit-tested",
+    "implemented-not-environment-validated",
+    "unsupported-rejected"
+  ],
+  "rows": [
+    {
+      "id": "runtime-manager-net10",
+      "component": "Manager runtime",
+      "combination": ".NET target net10.0; ASP.NET Core/EF Core 10.0.10; Npgsql EF provider 10.0.3",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Tested by the repository build and test suite",
+      "scope": "Manager compile target and managed package graph",
+      "limitations": "No committed operating-system runtime certification record",
+      "provenance": ["CitusManager.csproj#<TargetFramework>net10.0</TargetFramework>", ".github/workflows/publish-container.yml#dotnet-version: 10.0.x"]
+    },
+    {
+      "id": "runtime-agent-net10",
+      "component": "Agent runtime",
+      "combination": ".NET target net10.0; Npgsql 10.0.3",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Tested by the repository build and test suite",
+      "scope": "Agent compile target and managed package graph",
+      "limitations": "No packaged Agent container or committed host OS/architecture certification",
+      "provenance": ["CitusManager.Agent/CitusManager.Agent.csproj#<TargetFramework>net10.0</TargetFramework>", "CitusManager.Tests/CitusManager.Tests.csproj#CitusManager.Agent.csproj"]
+    },
+    {
+      "id": "container-linux-amd64-arm64",
+      "component": "Manager container",
+      "combination": "Ubuntu Noble .NET 10 runtime; linux/amd64 and linux/arm64 publish targets",
+      "evidenceLevel": "implemented-not-environment-validated",
+      "status": "CI workflow is configured to build and publish both architectures",
+      "scope": "Manager image only",
+      "limitations": "Workflow configuration is not a retained per-release runtime test result; Agent packaging is excluded",
+      "provenance": ["Dockerfile#mcr.microsoft.com/dotnet/aspnet:10.0-noble", ".github/workflows/publish-container.yml#platforms: linux/amd64,linux/arm64"]
+    },
+    {
+      "id": "control-db-pg18-4",
+      "component": "Control database",
+      "combination": "PostgreSQL 18.4, Alpine 3.23 container image",
+      "evidenceLevel": "implemented-not-environment-validated",
+      "status": "Default Compose deployment and EF migration path are implemented",
+      "scope": "Control-plane database, not a managed Citus node",
+      "limitations": "Automated relational tests use SQLite/InMemory; no committed PostgreSQL 18.4 migration execution artifact",
+      "provenance": ["compose.yaml#postgres:18.4-alpine3.23", "CitusManager.Tests/CitusManager.Tests.csproj#Microsoft.EntityFrameworkCore.Sqlite"]
+    },
+    {
+      "id": "owner-live-pg18-citus14",
+      "component": "Existing cluster management",
+      "combination": "PostgreSQL 18 with Citus 14",
+      "evidenceLevel": "live-end-to-end-tested",
+      "status": "Owner-reported live validation",
+      "scope": "Core cluster management combination recorded by project owner",
+      "limitations": "No reproducible transcript is committed; this is not evidence for PhysicalPitr, CoordinatedSnapshot, RPO, or RTO",
+      "provenance": ["README.md#Owner-reported validation: PostgreSQL 18 with Citus 14"]
+    },
+    {
+      "id": "citus-server-image",
+      "component": "Citus server deployment",
+      "combination": "No Citus server container image or package version is declared by this repository",
+      "evidenceLevel": "implemented-not-environment-validated",
+      "status": "Not validated",
+      "scope": "External source/target Citus infrastructure",
+      "limitations": "Operators supply the cluster; record the exact PostgreSQL image/package, Citus image/package, extension version, architecture, and function signatures in their drill evidence",
+      "provenance": ["compose.yaml#services:", "docs/backup-restore/citus-capability-detection.md#Citus capability detection"]
+    },
+    {
+      "id": "logical-tools-pg14-18",
+      "component": "Logical PostgreSQL tooling",
+      "combination": "PostgreSQL client majors 14, 15, 16, 17, and 18",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Tool selection and version-sensitive argv are unit tested for each listed major",
+      "scope": "pg_dump, pg_restore, pg_dumpall, and psql client selection/arguments",
+      "limitations": "Bundled clients and unit fixtures do not certify a live source/target server combination",
+      "provenance": ["Dockerfile#postgresql-client-14", "CitusManager.Tests/BackupPostgresToolTests.cs#Custom_dump_runtime_arguments_are_also_version_safe"]
+    },
+    {
+      "id": "logical-custom-format",
+      "component": "Logical backup/restore",
+      "combination": "CustomStream archive mode; single-job pg_restore",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Implemented and archive/restore behavior unit tested",
+      "scope": "Portable logical artifacts through coordinator workflows",
+      "limitations": "Application consistency depends on selected consistency mode; no production-like duration/RPO result",
+      "provenance": ["Contracts/BackupContracts.cs#CustomStream", "CitusManager.Tests/BackupPostgresToolTests.cs#Stream_restore_remains_single_job_custom_format"]
+    },
+    {
+      "id": "logical-directory-format",
+      "component": "Logical backup/restore",
+      "combination": "ParallelDirectory archive mode; dump jobs 1-16; restore jobs 1-32",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Opt-in mode, deterministic artifact reconstruction and bounds tested",
+      "scope": "Directory artifacts without application-layer encryption",
+      "limitations": "Directory mode with artifact encryption is rejected; live throughput and storage-headroom behavior are not validated",
+      "provenance": ["Services/BackupExecution.cs#MaxDumpJobs", "CitusManager.Tests/LogicalParallelBackupTests.cs#Directory_policy_with_encryption_is_rejected_before_persistence"]
+    },
+    {
+      "id": "logical-cross-major-portability",
+      "component": "Logical restore compatibility",
+      "combination": "Logical source/target PostgreSQL major transition using client tool majors 14, 15, 16, 17, or 18",
+      "evidenceLevel": "implemented-not-environment-validated",
+      "status": "Not validated as a server-version matrix",
+      "scope": "LogicalPortable is the intended migration path when physical same-major restore is unavailable",
+      "limitations": "SQL, extension/Citus DDL, collation, roles, ownership, removed features, and pg_dump forward-compatibility must be validated for the exact source, client, and target; older pg_dump against a newer server is rejected",
+      "provenance": ["Services/BackupPostgresTools.cs#postgresMajor", "docs/backup-restore/logical-backup.md#Logical portable backup"]
+    },
+    {
+      "id": "physical-pg16-citus14-2",
+      "component": "Physical PITR restore compatibility",
+      "combination": "Source PostgreSQL 16 and Citus 14.2; target PostgreSQL 16.x and Citus 14.x",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Immutable plan compatibility and post-restore identity checks are unit tested",
+      "scope": "Version/invariant control-plane behavior",
+      "limitations": "Not a live pgBackRest restore or live multi-node Citus validation",
+      "provenance": ["CitusManager.Tests/PhysicalRestorePlanTests.cs#PostgreSql_and_Citus_major_compatibility_is_fail_closed", "CitusManager.Tests/PostRestoreValidationTests.cs#Wrong_Postgres_Citus_identity_or_standby_fails_closed"]
+    },
+    {
+      "id": "physical-cross-pg-major",
+      "component": "Physical PITR restore compatibility",
+      "combination": "Physical restore where target PostgreSQL major differs from source major",
+      "evidenceLevel": "unsupported-rejected",
+      "status": "Rejected before restore",
+      "scope": "PhysicalPitr and physical manifest v2 restore",
+      "limitations": "Use a separately validated logical migration workflow for PostgreSQL major transitions",
+      "provenance": ["CitusManager.Tests/ManifestV2Tests.cs#Physical_pitr_same_major_invariant_is_enforced_for_models_and_hostile_json", "CitusManager.Tests/PhysicalRestorePlanTests.cs#PostgreSql_and_Citus_major_compatibility_is_fail_closed"]
+    },
+    {
+      "id": "physical-citus-major-drift",
+      "component": "Physical PITR restore compatibility",
+      "combination": "Target Citus major differs from manifest-required Citus major",
+      "evidenceLevel": "unsupported-rejected",
+      "status": "Rejected by immutable plan and validation",
+      "scope": "PhysicalPitr post-restore identity",
+      "limitations": "Patch/minor compatibility still requires exact runtime capability scan and an isolated drill",
+      "provenance": ["CitusManager.Tests/PhysicalRestorePlanTests.cs#PostgreSql_and_Citus_major_compatibility_is_fail_closed", "CitusManager.Tests/PostRestoreValidationTests.cs#Wrong_Postgres_Citus_identity_or_standby_fails_closed"]
+    },
+    {
+      "id": "topology-1-plus-3",
+      "component": "Recovery topology",
+      "combination": "1 coordinator plus 3 workers",
+      "evidenceLevel": "deterministic-simulated-control-plane-tested",
+      "status": "Restore-drill orchestration and barriers tested with 4 mandatory groups",
+      "scope": "Typed control-plane calls and durable evidence",
+      "limitations": "No live four-node Citus restore artifact",
+      "provenance": ["CitusManager.Tests/RestoreDrillTests.cs#Full_success_reports_exact_metrics_and_promotes_only_bound_evidence"]
+    },
+    {
+      "id": "topology-1-plus-6",
+      "component": "Recovery topology",
+      "combination": "1 coordinator plus 6 workers",
+      "evidenceLevel": "deterministic-simulated-control-plane-tested",
+      "status": "Restore-drill orchestration and barriers tested with 7 mandatory groups",
+      "scope": "Typed control-plane calls and durable evidence",
+      "limitations": "No live seven-node Citus restore artifact",
+      "provenance": ["CitusManager.Tests/RestoreDrillTests.cs#Full_success_reports_exact_metrics_and_promotes_only_bound_evidence"]
+    },
+    {
+      "id": "topology-1-plus-10-20-50",
+      "component": "Recovery scale",
+      "combination": "1 coordinator plus 10, 20, or 50 workers",
+      "evidenceLevel": "deterministic-simulated-control-plane-tested",
+      "status": "Linear control-plane seams, bounded protocol reconnect, manifests, and restore barriers tested",
+      "scope": "Deterministic fakes plus SQLite relational agent-protocol tests",
+      "limitations": "Not live database, network, storage, pgBackRest, EC2, RPO, or RTO evidence",
+      "provenance": ["CitusManager.Tests/RecoveryScaleChaosTests.cs#Production_control_plane_seams_scale_linearly_for_10_20_50_workers", "CitusManager.Tests/RecoveryProtocolScaleTests.cs#Real_agent_disconnect_reconnect_storm_query_and_write_slopes_are_linear_for_10_20_50_workers"]
+    },
+    {
+      "id": "topology-over-1000-groups",
+      "component": "Recovery scale",
+      "combination": "More than 1000 mandatory replication groups/nodes",
+      "evidenceLevel": "unsupported-rejected",
+      "status": "Rejected by shared recovery safety bounds",
+      "scope": "Physical, snapshot, manifest, API, and restore topology",
+      "limitations": "The 1000 limit is a safety bound, not live-tested capacity",
+      "provenance": ["Services/RecoveryScaleGuards.cs#MaximumMandatoryGroups = 1_000", "CitusManager.Tests/RecoveryScaleChaosTests.cs#Fifty_workers_plus_coordinator_fit_safe_default_but_over_limit_fails_closed"]
+    },
+    {
+      "id": "citus-utility-signatures",
+      "component": "Citus recovery utilities",
+      "combination": "citus_create_restore_point(text), citus_cluster_changes_block(integer), citus_cluster_changes_block_status(), citus_cluster_changes_unblock()",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Exact-signature discovery and fail-closed capability gates tested",
+      "scope": "Installed extension metadata inspection",
+      "limitations": "Availability and semantics must be re-detected on every exact target cluster; no live signature execution record",
+      "provenance": ["Services/CitusCapabilityService.cs#RequiredSnapshotSignatures", "CitusManager.Tests/CitusCapabilityServiceTests.cs#Capability_sql_resolves_exact_extension_owned_signatures_without_invoking_them"]
+    },
+    {
+      "id": "pgbackrest-2-40",
+      "component": "pgBackRest provider",
+      "combination": "pgBackRest 2.40 info JSON, progress log, and pre-2.55 version fallback",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Fixture parser and bounded version fallback tested",
+      "scope": "Provider output parsing and fixed argv",
+      "limitations": "No live repository or backup/restore execution with 2.40",
+      "provenance": ["CitusManager.Tests/Fixtures/pgbackrest-info-2.40.json", "CitusManager.Tests/PgBackRestHandlerTests.cs#Pre_2_55_version_fallback_is_fixed_bounded_and_fixture_parsed"]
+    },
+    {
+      "id": "pgbackrest-2-56",
+      "component": "pgBackRest provider",
+      "combination": "pgBackRest 2.56 info JSON and progress log",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Fixture parser and machine-readable version behavior tested",
+      "scope": "Provider output parsing and fixed argv",
+      "limitations": "No live repository or backup/restore execution with 2.56",
+      "provenance": ["CitusManager.Tests/Fixtures/pgbackrest-info-2.56.json", "CitusManager.Tests/PgBackRestHandlerTests.cs#Info_json_fixtures_parse_and_unknown_provider_fields_are_tolerated"]
+    },
+    {
+      "id": "pgbackrest-repository-policy",
+      "component": "pgBackRest repository",
+      "combination": "Manager-owned registered repository/stanza; continuous archive; selected repository encryption explicitly proven; exact backup-set inventory readback",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Fail-closed command adapter and policy enforcement tested",
+      "scope": "Agent request validation, check/info/backup/verify/expire argv and inventory reconciliation",
+      "limitations": "Repository credentials/configuration remain host-owned; operator must prove archive health and restore it in isolation",
+      "provenance": ["CitusManager.Tests/PgBackRestHandlerTests.cs#Backup_requires_encryption_minimum_version_and_one_new_inventory_set", "docs/backup-restore/pgbackrest-prerequisites.md#WAL proof and ownership"]
+    },
+    {
+      "id": "manifest-v1",
+      "component": "Recovery manifest",
+      "combination": "Authenticated logical manifest format v1",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Read-only compatibility adapter tested against committed fixture",
+      "scope": "Existing logical artifact import/read",
+      "limitations": "Not upgraded into a physical cluster recovery set; v1 is not written by the v2 writer",
+      "provenance": ["CitusManager.Tests/Fixtures/manifest.v1.json", "CitusManager.Tests/ManifestV2Tests.cs#Explicit_v1_adapter_reads_existing_fixture_without_rewrite"]
+    },
+    {
+      "id": "manifest-v2",
+      "component": "Recovery manifest",
+      "combination": "Manifest v2, canonical JSON, HMAC-SHA256 signature, maximum 8 MiB, 1000 nodes, 10000 artifacts",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Round-trip, hostile input, authentication, bounds, and 50-node behavior tested",
+      "scope": "PhysicalPitr and CoordinatedSnapshot immutable recovery evidence",
+      "limitations": "Signing-key retention and offline recovery are operator responsibilities",
+      "provenance": ["Services/Manifests/ManifestContracts.cs#public int MaxBytes", "CitusManager.Tests/ManifestV2Tests.cs#Fifty_node_round_trip_is_canonical_and_hash_deterministic"]
+    },
+    {
+      "id": "agent-protocol-v1",
+      "component": "Manager/Agent protocol",
+      "combination": "Protocol schema 1 and typed payload schema 1 over manager HTTP endpoints using client-certificate binding",
+      "evidenceLevel": "integration-relational-tested",
+      "status": "SQLite relational enrollment, lease, replay, reconnect, nonce, certificate binding, and typed payload tests pass",
+      "scope": "Control-plane protocol semantics",
+      "limitations": "Transport is direct HTTP application protocol, not gRPC; no live reverse-proxy/mTLS deployment certification; agent release version compatibility is Not validated",
+      "provenance": ["Services/BackupAgentProtocol.cs#CurrentSchemaVersion = 1", "CitusManager.Tests/BackupAgentProtocolTests.cs#SchemaVersion"]
+    },
+    {
+      "id": "restore-engines",
+      "component": "Restore engines",
+      "combination": "LogicalPortable, PhysicalPitr, and CoordinatedSnapshot",
+      "evidenceLevel": "deterministic-simulated-control-plane-tested",
+      "status": "Engine dispatch, immutable plans, all-node phase barriers, validation, and explicit traffic release are tested",
+      "scope": "Control-plane orchestration",
+      "limitations": "PhysicalPitr and CoordinatedSnapshot remain Beta and lack committed production-like live drill evidence",
+      "provenance": ["Contracts/BackupContracts.cs#public enum BackupEngine", "CitusManager.Tests/TrafficReleaseTests.cs#Confirm_consumes_challenge_and_marks_released_only_after_readback"]
+    },
+    {
+      "id": "aws-ebs-sdk-contract",
+      "component": "Snapshot provider",
+      "combination": "AWS EBS adapter via AWSSDK.EC2 4.0.90; contract fixtures use us-east-1",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "CreateSnapshots, describe/readback, partial-result cleanup, volume clone/attach/detach/delete, account/region/AZ/tag fencing are contract tested",
+      "scope": "AWS API adapter and deterministic fake client",
+      "limitations": "No live AWS account, region, volume type, KMS key, IAM policy, quota, or API latency is validated",
+      "provenance": ["CitusManager.csproj#AWSSDK.EC2", "CitusManager.Tests/AwsEbsSnapshotProviderTests.cs#private const string Region = \"us-east-1\""]
+    },
+    {
+      "id": "snapshot-non-aws",
+      "component": "Snapshot provider",
+      "combination": "Provider other than AwsEbs",
+      "evidenceLevel": "unsupported-rejected",
+      "status": "No production adapter is registered",
+      "scope": "CoordinatedSnapshot production provider",
+      "limitations": "Provider-neutral interfaces and fakes are not production provider support",
+      "provenance": ["Services/Snapshots/AwsEbsSnapshotProvider.cs#ProviderName = \"AwsEbs\"", "Services/Snapshots/AwsEbsSnapshotProvider.cs#AddAwsEbsSnapshotProvider"]
+    },
+    {
+      "id": "storage-logical",
+      "component": "Logical artifact storage",
+      "combination": "Local filesystem, S3-compatible object storage, and Google Drive",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Provider implementations and artifact commit behavior are unit tested",
+      "scope": "Logical backup artifact destinations",
+      "limitations": "No named S3-compatible vendor, bucket policy, region, Google account quota, or live throughput is certified",
+      "provenance": ["Services/BackupStorage/BackupStorageProviderFactory.cs#BackupStorageProviderFactory", "CitusManager.Tests/LocalBackupStorageProviderTests.cs#LocalBackupStorageProviderTests"]
+    },
+    {
+      "id": "physical-repository-storage",
+      "component": "Physical artifact storage",
+      "combination": "pgBackRest repository selected by registered repository ID and stanza",
+      "evidenceLevel": "implemented-not-environment-validated",
+      "status": "Agent/provider ownership boundary implemented",
+      "scope": "Physical base backup and WAL repository",
+      "limitations": "Backend type, storage vendor, encryption key, retention, bandwidth, and live restore are Not validated",
+      "provenance": ["docs/backup-restore/physical-repository-profiles.md#Physical repository profiles", "CitusManager.Agent/PgBackRestJobHandler.cs#repository"]
+    },
+    {
+      "id": "upgrade-manager-agent",
+      "component": "Upgrade and rollback",
+      "combination": "Manager application update protocol 1 / Compose generation 1; Agent protocol schema 1",
+      "evidenceLevel": "implemented-not-environment-validated",
+      "status": "Manager update safeguards and protocol gates implemented",
+      "scope": "Application update and protocol compatibility boundaries",
+      "limitations": "No committed Manager/Agent rolling-upgrade, mixed-version, downgrade, or rollback matrix; rollback across migrated control schema is not claimed",
+      "provenance": ["Dockerfile#io.citus-manager.update-protocol=\"1\"", "README.md#Automatic rollback is not attempted"]
+    },
+    {
+      "id": "ha-production-drill",
+      "component": "HA and disaster recovery",
+      "combination": "Manager HA, control DB HA, live multi-node PITR/snapshot drill, provider failure, measured RPO/RTO",
+      "evidenceLevel": "implemented-not-environment-validated",
+      "status": "Not validated",
+      "scope": "Production-like operational proof",
+      "limitations": "Deterministic chaos tests do not establish infrastructure HA, data durability, RPO, or RTO",
+      "provenance": ["docs/backup-restore/scale-chaos-suite.md#not an infrastructure benchmark", "docs/backup-restore/restore-drills.md#A successful report records"]
+    },
+    {
+      "id": "hard-bounds",
+      "component": "Recovery input bounds",
+      "combination": "1000 mandatory groups/API nodes; 8 MiB manifest; 10000 manifest artifacts; 100000 logical run artifacts; 1 TiB declared logical artifact bytes",
+      "evidenceLevel": "parser-contract-unit-tested",
+      "status": "Source-backed fail-closed defaults and bounds",
+      "scope": "Input/resource safety, not capacity certification",
+      "limitations": "Operators must size memory, control DB, storage, connections, and timeout budgets below these hard guards",
+      "provenance": ["Services/RecoveryScaleGuards.cs#MaximumMandatoryGroups = 1_000", "Services/Manifests/ManifestContracts.cs#MaxArtifacts", "Services/BackupExecution.cs#MaxArtifactsPerRun"]
+    }
+  ]
+}

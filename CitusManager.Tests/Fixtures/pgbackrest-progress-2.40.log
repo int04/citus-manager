@@ -1,0 +1,4 @@
+P00   INFO: backup command begin 2.40: --type=full
+P01 DETAIL: backup file /var/lib/postgresql/data/base/1/2 (42MB, 37%)
+P00   INFO: full backup size = 100MB, file total = 100
+P00   INFO: backup command end: completed successfully

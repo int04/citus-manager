@@ -26,6 +26,7 @@ public sealed record CitusBackupTopology(
     public int? PgDumpMajor { get; init; }
     public string? PgDumpVersion { get; init; }
     public string? PgRestoreVersion { get; init; }
+    public CitusCapabilitySnapshot? CapabilitySnapshot { get; init; }
 }
 
 public interface ICitusBackupMetadataCollector
@@ -42,12 +43,18 @@ public interface ICitusBackupMetadataCollector
         CitusBackupTopology source, ClusterProfile target, CancellationToken cancellationToken);
 }
 
-public sealed class CitusBackupMetadataCollector(ICitusConnectionFactory connections) : ICitusBackupMetadataCollector
+public sealed class CitusBackupMetadataCollector(
+    ICitusConnectionFactory connections,
+    ICitusCapabilityService capabilityService) : ICitusBackupMetadataCollector
 {
     internal const string SchemaDistributeSql = "SELECT citus_schema_distribute($1::regnamespace)";
 
     public async Task<CitusBackupTopology> CollectAsync(ClusterProfile cluster, CancellationToken cancellationToken)
     {
+        var capabilitySnapshot = await capabilityService.ScanAsync(cluster, cancellationToken);
+        if (capabilitySnapshot.SafetyBlockers.Any(blocker =>
+                blocker is "Citus extension is unavailable." or "PostgreSQL version is unknown." or "Citus version is unknown."))
+            throw new InvalidOperationException("Citus capability identity is unavailable; backup preflight is blocked.");
         await using var connection = connections.Create(cluster);
         await connection.OpenAsync(cancellationToken);
         var postgres = await ScalarAsync(connection, "SELECT version()", cancellationToken);
@@ -140,7 +147,7 @@ public sealed class CitusBackupMetadataCollector(ICitusConnectionFactory connect
         });
         var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprintInput)));
         return new(1, database, postgres, citus, databaseSize, distributedSchemas, nodes, tables, constraints, extensions, capabilities,
-            fingerprint, DateTimeOffset.UtcNow);
+            fingerprint, DateTimeOffset.UtcNow) { CapabilitySnapshot = capabilitySnapshot };
     }
 
     public async Task ValidateCompatibleTargetAsync(

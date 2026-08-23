@@ -17,7 +17,9 @@ public enum OperationKind
     ChangeTableMode,
     Backup,
     Restore,
-    MigrateControlCoordinator
+    MigrateControlCoordinator,
+    CreateClusterRestorePoint,
+    SnapshotClusterChangesBlock
 }
 
 public enum OperationRisk
@@ -39,7 +41,8 @@ public enum OperationStatus
     Failed,
     RecoveryRequired,
     RetryScheduled,
-    PartialSucceeded
+    PartialSucceeded,
+    RecoveryResolved
 }
 
 public sealed class ClusterOperation
