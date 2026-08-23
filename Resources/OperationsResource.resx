@@ -27,4 +27,15 @@
   <data name="PostgreSqlProgress" xml:space="preserve"><value>Live PostgreSQL progress</value></data>
   <data name="PostgreSqlProgressHelp" xml:space="preserve"><value>Latest output from citus_rebalance_status() or get_rebalance_progress(); refreshed with the operation.</value></data>
   <data name="WaitingForPostgreSqlProgress" xml:space="preserve"><value>Waiting for the first PostgreSQL progress snapshot…</value></data>
+  <data name="CoordinatorRecoveryKicker" xml:space="preserve"><value>Recovery required</value></data>
+  <data name="CoordinatorRecoveryTitle" xml:space="preserve"><value>Resolve coordinator migration recovery</value></data>
+  <data name="CoordinatorRecoveryHelp" xml:space="preserve"><value>Verify that the configured coordinator is writable and the Citus topology is healthy. Resolving this record also closes older unresolved coordinator migrations for this cluster.</value></data>
+  <data name="CoordinatorRecoverySafetyTitle" xml:space="preserve"><value>Safety checkpoint:</value></data>
+  <data name="CoordinatorRecoverySafety" xml:space="preserve"><value>Do not continue until split-brain risk is eliminated, exactly one writable coordinator is active, and worker metadata is synchronized.</value></data>
+  <data name="CoordinatorRecoveryAttestation" xml:space="preserve"><value>Manual recovery attestation</value></data>
+  <data name="CoordinatorRecoveryAck" xml:space="preserve"><value>I completed manual recovery and verified that the old coordinator cannot act as a writable primary.</value></data>
+  <data name="CoordinatorRecoveryNote" xml:space="preserve"><value>Recovery summary</value></data>
+  <data name="CoordinatorRecoveryType" xml:space="preserve"><value>Type operation ID</value></data>
+  <data name="CoordinatorRecoverySubmit" xml:space="preserve"><value>Validate cluster and resolve recovery</value></data>
+  <data name="Controller.RecoveryResolved" xml:space="preserve"><value>Coordinator migration recovery resolved after fresh cluster validation.</value></data>
 </root>

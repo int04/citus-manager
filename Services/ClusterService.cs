@@ -121,9 +121,11 @@ public sealed class ClusterService(
             ?? throw new KeyNotFoundException("Cluster not found.");
         var active = await db.Operations.AnyAsync(x => x.ClusterId == id &&
             (x.Status == OperationStatus.Approved || x.Status == OperationStatus.Running ||
-             x.Status == OperationStatus.Cancelling ||
-             x.Kind == OperationKind.MigrateControlCoordinator &&
-             (x.Status == OperationStatus.AwaitingApproval || x.Status == OperationStatus.RecoveryRequired)),
+              x.Status == OperationStatus.Cancelling ||
+              x.Kind == OperationKind.MigrateControlCoordinator &&
+              (x.Status == OperationStatus.AwaitingApproval ||
+               x.Status == OperationStatus.RecoveryRequired &&
+               x.Steps.Any(step => step.Name == "source-write-fence" && step.Status == "Succeeded"))),
             cancellationToken);
         if (active)
             throw new InvalidOperationException("Cluster has an active operation.");

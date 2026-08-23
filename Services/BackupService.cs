@@ -203,12 +203,19 @@ public sealed class BackupService(
             (x.Status == BackupRunStatus.Queued || x.Status == BackupRunStatus.Running || x.Status == BackupRunStatus.Cancelling), cancellationToken);
         var activeRestore = await db.RestoreRuns.AnyAsync(x => (x.SourceClusterId == clusterId || x.TargetClusterId == clusterId) &&
             (x.Status == RestoreRunStatus.Queued || x.Status == RestoreRunStatus.Running || x.Status == RestoreRunStatus.Cancelling), cancellationToken);
-        var coordinatorMigration = await db.Operations.AnyAsync(x => x.ClusterId == clusterId &&
+        var coordinatorMigration = await db.Operations.AsNoTracking().Where(x => x.ClusterId == clusterId &&
             x.Kind == OperationKind.MigrateControlCoordinator &&
-            (x.Status == OperationStatus.AwaitingApproval || x.Status == OperationStatus.Approved ||
-             x.Status == OperationStatus.Running || x.Status == OperationStatus.Cancelling ||
-             x.Status == OperationStatus.RecoveryRequired), cancellationToken);
-        if (active || activeRestore || coordinatorMigration)
+             (x.Status == OperationStatus.AwaitingApproval || x.Status == OperationStatus.Approved ||
+              x.Status == OperationStatus.Running || x.Status == OperationStatus.Cancelling ||
+             x.Status == OperationStatus.RecoveryRequired &&
+             x.Steps.Any(step => step.Name == "source-write-fence" && step.Status == "Succeeded")))
+            .OrderByDescending(x => x.RequestedAt)
+            .Select(x => new { x.Id, x.Status })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (coordinatorMigration?.Status == OperationStatus.RecoveryRequired)
+            throw new CoordinatorMigrationRecoveryRequiredException(coordinatorMigration.Id,
+                $"Coordinator migration {coordinatorMigration.Id} requires manual recovery resolution before backup can start.");
+        if (active || activeRestore || coordinatorMigration is not null)
             throw new InvalidOperationException("Cluster already has active backup, restore, or coordinator-migration work.");
 
         var storageRefs = policy.Storages.Where(x => x.IsEnabled && x.StorageProfile is { IsEnabled: true })

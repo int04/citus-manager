@@ -101,9 +101,10 @@ public sealed class RestoreService(
         var coordinatorMigration = await db.Operations.AnyAsync(x =>
             (x.ClusterId == source.Id || registered != null && x.ClusterId == registered.Id) &&
             x.Kind == OperationKind.MigrateControlCoordinator &&
-            (x.Status == OperationStatus.AwaitingApproval || x.Status == OperationStatus.Approved ||
-             x.Status == OperationStatus.Running || x.Status == OperationStatus.Cancelling ||
-             x.Status == OperationStatus.RecoveryRequired), cancellationToken);
+             (x.Status == OperationStatus.AwaitingApproval || x.Status == OperationStatus.Approved ||
+              x.Status == OperationStatus.Running || x.Status == OperationStatus.Cancelling ||
+              x.Status == OperationStatus.RecoveryRequired &&
+              x.Steps.Any(step => step.Name == "source-write-fence" && step.Status == "Succeeded")), cancellationToken);
         if (conflict || backupConflict || coordinatorMigration)
             throw new InvalidOperationException("Source or target cluster already has active backup, restore, or coordinator-migration work.");
 

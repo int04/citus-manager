@@ -171,6 +171,15 @@ public static class OperationEndpoints
             .WithName("ApproveControlCoordinatorMigration")
             .WithSummary("Approve cutover after externally fencing the source and promoting the standby");
 
+        group.MapPost("/{id:guid}/resolve-coordinator-migration-recovery", async Task<Ok<OperationResponse>> (
+                Guid id, ResolveCoordinatorMigrationRecoveryRequest request, ClaimsPrincipal user,
+                IOperationService service, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await service.ResolveCoordinatorMigrationRecoveryAsync(
+                    id, request, EndpointUser.Id(user), cancellationToken)))
+            .RequireAuthorization("Admin")
+            .WithName("ResolveControlCoordinatorMigrationRecovery")
+            .WithSummary("Resolve coordinator migration recovery after fresh writable topology validation");
+
         group.MapPost("/{id:guid}/cancel", async Task<Ok<OperationResponse>> (
                 Guid id, ClaimsPrincipal user, IOperationService service, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await service.CancelAsync(id, EndpointUser.Id(user), cancellationToken)))

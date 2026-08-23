@@ -120,14 +120,7 @@ public sealed class OperationExecutor(
         {
             logger.LogError(exception, "Operation {OperationId} failed ({ErrorType}, SQLSTATE {SqlState}).",
                 operation.Id, exception.GetType().Name, (exception as PostgresException)?.SqlState);
-            operation.Status = operation.Kind is OperationKind.RemoveWorker or OperationKind.RetireWorker or
-                               OperationKind.MigrateControlCoordinator ||
-                               (operation.Kind == OperationKind.ConvertTable && HasStep(operation, "table-preflight")) ||
-                               (operation.Kind == OperationKind.MergeRangePartitions && HasStep(operation, "merge-cutover-started")) ||
-                               (operation.Kind == OperationKind.RebuildIndex &&
-                                operation.Steps.Any(x => x.Name == "reindex-started")) ||
-                               (operation.Kind == OperationKind.ChangeTableMode && HasStep(operation, "mode-change-command-dispatched") &&
-                                !HasStep(operation, "mode-change-rolled-back") && !HasStep(operation, "mode-change-committed"))
+            operation.Status = RequiresRecoveryAfterFailure(operation)
                 ? OperationStatus.RecoveryRequired
                 : OperationStatus.Failed;
             operation.SafeError = exception switch
@@ -952,6 +945,15 @@ public sealed class OperationExecutor(
 
     private static bool HasStep(ClusterOperation operation, string name) =>
         operation.Steps.Any(x => x.Name == name && x.Status == "Succeeded");
+
+    internal static bool RequiresRecoveryAfterFailure(ClusterOperation operation) =>
+        operation.Kind is OperationKind.RemoveWorker or OperationKind.RetireWorker ||
+        operation.Kind == OperationKind.MigrateControlCoordinator && HasStep(operation, "source-write-fence") ||
+        operation.Kind == OperationKind.ConvertTable && HasStep(operation, "table-preflight") ||
+        operation.Kind == OperationKind.MergeRangePartitions && HasStep(operation, "merge-cutover-started") ||
+        operation.Kind == OperationKind.RebuildIndex && operation.Steps.Any(x => x.Name == "reindex-started") ||
+        operation.Kind == OperationKind.ChangeTableMode && HasStep(operation, "mode-change-command-dispatched") &&
+        !HasStep(operation, "mode-change-rolled-back") && !HasStep(operation, "mode-change-committed");
 
     private async Task RemoveQueryEndpointRegistrationAsync(
         Guid clusterId, string host, int port, CancellationToken cancellationToken)

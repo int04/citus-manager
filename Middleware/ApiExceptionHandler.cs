@@ -20,6 +20,8 @@ public sealed class ApiExceptionHandler(
         {
             CoordinatorMigrationRejectedException migration =>
                 (StatusCodes.Status409Conflict, text["Rejected.Title"].Value, migration.Message),
+            CoordinatorMigrationRecoveryRequiredException migrationRecovery =>
+                (StatusCodes.Status409Conflict, text["Rejected.Title"].Value, migrationRecovery.Message),
             RestoreRecoveryRejectedException recovery =>
                 (StatusCodes.Status409Conflict, text["Rejected.Title"].Value, recovery.Message),
             KeyNotFoundException => (StatusCodes.Status404NotFound, text["NotFound.Title"].Value, text["NotFound.Detail"].Value),
@@ -52,6 +54,12 @@ public sealed class ApiExceptionHandler(
             response.Extensions["restoreRecoveryId"] = restoreBlocker.RestoreId;
             response.Extensions["remediationEndpoint"] =
                 $"/api/restore-runs/{restoreBlocker.RestoreId}/resolve-recovery";
+        }
+        if (exception is CoordinatorMigrationRecoveryRequiredException migrationBlocker)
+        {
+            response.Extensions["blockerKind"] = "CoordinatorMigrationRecoveryRequired";
+            response.Extensions["operationId"] = migrationBlocker.OperationId;
+            response.Extensions["remediationUrl"] = $"/Operations/Details/{migrationBlocker.OperationId}";
         }
         if (exception is RecoveryFeatureRejectedException feature)
         {

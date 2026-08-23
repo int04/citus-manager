@@ -41,7 +41,8 @@ public enum OperationStatus
     Failed,
     RecoveryRequired,
     RetryScheduled,
-    PartialSucceeded
+    PartialSucceeded,
+    RecoveryResolved
 }
 
 public sealed class ClusterOperation

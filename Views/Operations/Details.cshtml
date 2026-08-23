@@ -13,7 +13,7 @@
     var showPostgreSqlProgress = Model.Kind == OperationKind.AddWorker &&
         Model.Steps.Any(x => x.Name == "rebalance-started");
     var postgreSqlProgress = ReadPostgreSqlProgress(Model.ResultJson);
-    int? progress = isActive ? null : Model.Status == OperationStatus.Succeeded ? 100 :
+    int? progress = isActive ? null : Model.Status is OperationStatus.Succeeded or OperationStatus.RecoveryResolved ? 100 :
         Model.Steps.Count == 0 ? 0 : (int)Math.Round(completeSteps * 100d / Model.Steps.Count);
 }
 <link rel="stylesheet" href="~/css/clusters.css" asp-append-version="true" />
@@ -21,6 +21,30 @@
 @if (Model.SafeError is not null)
 {
     <div class="operation-error" role="alert"><i class="fa fa-exclamation-circle" aria-hidden="true"></i><div><strong>@T["OperationFailed"]</strong><p>@Model.SafeError</p><small>@T["RecoveryHelp"]</small></div></div>
+}
+
+@if (Model.Kind == OperationKind.MigrateControlCoordinator && Model.Status == OperationStatus.RecoveryRequired)
+{
+    <section class="panel coordinator-approval-gate" aria-labelledby="coordinator-recovery-title">
+        <div class="coordinator-approval-head">
+            <div><span class="dialog-kicker danger">@T["CoordinatorRecoveryKicker"]</span><h2 id="coordinator-recovery-title">@T["CoordinatorRecoveryTitle"]</h2><p>@T["CoordinatorRecoveryHelp"]</p></div>
+            <span class="status-pill danger">@Model.Status</span>
+        </div>
+        <div class="warning-callout"><strong>@T["CoordinatorRecoverySafetyTitle"]</strong> @T["CoordinatorRecoverySafety"]</div>
+        @if (User.IsInRole("Admin"))
+        {
+            <form asp-action="ResolveCoordinatorMigrationRecovery" method="post" class="coordinator-approval-form">
+                <input type="hidden" name="id" value="@Model.Id" />
+                <fieldset>
+                    <legend>@T["CoordinatorRecoveryAttestation"]</legend>
+                    <label class="check-field"><input type="checkbox" name="manualRecoveryCompleted" value="true" required /><span>@T["CoordinatorRecoveryAck"]</span></label>
+                    <div class="field"><label for="coordinator-recovery-note">@T["CoordinatorRecoveryNote"]</label><textarea id="coordinator-recovery-note" name="resolutionNote" required maxlength="2000" rows="4"></textarea></div>
+                    <div class="field"><label for="coordinator-recovery-confirmation">@T["CoordinatorRecoveryType"] <code>@Model.Id</code></label><input id="coordinator-recovery-confirmation" name="typedConfirmation" required maxlength="36" autocomplete="off" autocapitalize="none" spellcheck="false" /></div>
+                </fieldset>
+                <div class="form-actions"><button class="btn btn-danger" type="submit">@T["CoordinatorRecoverySubmit"]</button></div>
+            </form>
+        }
+    </section>
 }
 
 @if (Model.Kind == OperationKind.MigrateControlCoordinator && Model.Status == OperationStatus.AwaitingApproval)
@@ -122,7 +146,7 @@ else
 }
 }
 @functions {
-    static string StatusClass(OperationStatus status) => status switch { OperationStatus.Succeeded => "success", OperationStatus.PartialSucceeded => "warning", OperationStatus.Failed or OperationStatus.RecoveryRequired => "danger", OperationStatus.AwaitingApproval or OperationStatus.Running or OperationStatus.Approved or OperationStatus.RetryScheduled or OperationStatus.Cancelling => "warning", _ => "neutral" };
+    static string StatusClass(OperationStatus status) => status switch { OperationStatus.Succeeded or OperationStatus.RecoveryResolved => "success", OperationStatus.PartialSucceeded => "warning", OperationStatus.Failed or OperationStatus.RecoveryRequired => "danger", OperationStatus.AwaitingApproval or OperationStatus.Running or OperationStatus.Approved or OperationStatus.RetryScheduled or OperationStatus.Cancelling => "warning", _ => "neutral" };
     static string Pretty(string json) { try { using var doc = System.Text.Json.JsonDocument.Parse(json); return System.Text.Json.JsonSerializer.Serialize(doc, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }); } catch { return "Invalid sanitized JSON"; } }
     static string? ReadPostgreSqlProgress(string? json)
     {
