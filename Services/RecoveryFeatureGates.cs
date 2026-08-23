@@ -241,7 +241,7 @@ public sealed class RecoveryFeatureGate(
         // Disabled policies are staged configuration. Include them in the activation proof so
         // enabling an already-proven policy does not either bypass or immediately stale the gate.
         var policies = await db.ClusterBackupPolicies.AsNoTracking().Where(x => x.ClusterId == clusterId)
-            .OrderBy(x => x.Id).Select(x => new { x.Id, x.Version, x.Engine, x.PhysicalRepositoryProfileId,
+            .OrderBy(x => x.Id).Select(x => new { x.Id, x.Engine, x.PhysicalRepositoryProfileId,
                 x.SnapshotProviderProfileId, x.SourcePreference, x.MaxConcurrentNodeBackups,
                 x.MaxConcurrentNodeBackupsPerHost, x.PerNodeProcessMax, x.PerNodeBandwidthLimitBytesPerSecond,
                 x.WalArchiveWaitSeconds, x.RecoveryPointIntervalMinutes, x.SnapshotBlockTimeoutMs,
