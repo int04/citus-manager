@@ -37,8 +37,7 @@ public sealed class MonitoringWorker(
             {
                 var inventory = await inspector.CollectAsync(cluster, cancellationToken);
                 topologyCache.Set(cluster.Id, inventory);
-                cluster.LastCheckedAt = inventory.CollectedAt;
-                cluster.LastError = null;
+                ClusterService.ApplyCapabilityEvidence(cluster, inventory);
                 AddMetric(db, cluster.Id, "citus.nodes.total", inventory.Nodes.Count);
                 AddMetric(db, cluster.Id, "citus.nodes.inactive", inventory.Nodes.Count(x => !x.IsActive));
                 AddMetric(db, cluster.Id, "citus.metadata.unsynced", inventory.Nodes.Count(x => x.HasMetadata && !x.MetadataSynced));

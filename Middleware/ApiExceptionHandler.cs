@@ -24,6 +24,8 @@ public sealed class ApiExceptionHandler(
                 (StatusCodes.Status409Conflict, text["Rejected.Title"].Value, migrationRecovery.Message),
             RestoreRecoveryRejectedException recovery =>
                 (StatusCodes.Status409Conflict, text["Rejected.Title"].Value, recovery.Message),
+            RecoveryFeatureRejectedException featureRejection =>
+                (StatusCodes.Status409Conflict, text["Rejected.Title"].Value, featureRejection.Message),
             KeyNotFoundException => (StatusCodes.Status404NotFound, text["NotFound.Title"].Value, text["NotFound.Detail"].Value),
             BadHttpRequestException => (StatusCodes.Status400BadRequest, text["Invalid.Title"].Value, text["Invalid.Detail"].Value),
             ArgumentException => (StatusCodes.Status400BadRequest, text["Invalid.Title"].Value, text["Invalid.Detail"].Value),
@@ -62,10 +64,10 @@ public sealed class ApiExceptionHandler(
             response.Extensions["operationId"] = migrationBlocker.OperationId;
             response.Extensions["remediationUrl"] = $"/Operations/Details/{migrationBlocker.OperationId}";
         }
-        if (exception is RecoveryFeatureRejectedException feature)
+        if (exception is RecoveryFeatureRejectedException featureException)
         {
-            response.Extensions["code"] = feature.Code;
-            response.Extensions["feature"] = feature.Feature;
+            response.Extensions["code"] = featureException.Code;
+            response.Extensions["feature"] = featureException.Feature;
         }
 
         httpContext.Response.StatusCode = status;
